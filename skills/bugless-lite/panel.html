@@ -72,8 +72,9 @@ details.prepared summary { cursor: pointer; padding: 8px 10px; font-weight: 600;
 .prev { margin-left: 36px; display: grid; gap: 6px; font-size: 13px; }
 .prev > div { padding: 6px 8px; border-radius: 6px; background: var(--surface); overflow-wrap: anywhere; }
 pre.req { margin: 0 0 0 36px; padding: 6px 8px; border-radius: 6px; background: var(--surface); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
-code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 4px; border-radius: 4px; background: var(--surface); border: 1px solid var(--border); cursor: copy; overflow-wrap: anywhere; }
+code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 3px; border-radius: 4px; background: var(--surface); border: 1px solid var(--border); cursor: copy; overflow-wrap: anywhere; }
 .expect code { background: var(--bg); }
+.name-wrap { white-space: nowrap; }
 .name-chip { cursor: copy; border-radius: 3px; text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: 3px; }
 .name-chip:hover { background: var(--surface); text-decoration-color: currentColor; }
 .expect .name-chip:hover { background: var(--bg); }
@@ -81,6 +82,7 @@ code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1
 .statuses { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .statuses button { height: 30px; padding: 0 4px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .statuses button:hover { background: var(--surface); }
+@media (max-width: 400px) { .statuses { grid-template-columns: repeat(2, 1fr); } }
 .statuses button[aria-pressed="true"][data-s="pass"] { background: var(--pass-bg); border-color: var(--pass); color: var(--pass); }
 .statuses button[aria-pressed="true"][data-s="issue"] { background: var(--issue-bg); border-color: var(--issue); color: var(--issue); }
 .statuses button[aria-pressed="true"][data-s="fail"] { background: var(--fail-bg); border-color: var(--fail); color: var(--fail); }
@@ -220,7 +222,20 @@ function rich(text) {
   return String(text || '').split('`').flatMap((part, i) => (i % 2 === 0 ? chips(part) : [{ code: part }])).map((x) => {
     if (typeof x === 'string') return document.createTextNode(x);
     return x.name !== undefined ? chip(x.name, 'name') : chip(x.code);
-  });
+  }).reduce((out, node, i, all) => {
+    // «Name»: the quotes stay glued to a short name, so a line never ends with a lone «.
+    const prev = all[i - 1], next = all[i + 1];
+    if (node.className === 'name-chip' && node.textContent.length <= 40 && prev?.nodeType === 3 && next?.nodeType === 3) {
+      const open = prev.textContent.slice(-1), close = next.textContent[0];
+      prev.textContent = prev.textContent.slice(0, -1);
+      next.textContent = next.textContent.slice(1);
+      out.pop();
+      out.push(...(prev.textContent ? [prev] : []), el('span', { class: 'name-wrap' }, open, node, close));
+      return out;
+    }
+    out.push(node);
+    return out;
+  }, []).filter((n) => n.nodeType !== 3 || n.textContent);
 }
 // A value to open, type or copy: shown as code, copied on click. A name keeps the text's own font.
 function chip(part, kind) {
@@ -509,14 +524,15 @@ function openFinish() {
   const list = (ids) => el('ul', {}, ...ids.map((id) => el('li', {}, el('button', { type: 'button', onclick: go(id) }, el('span', { class: 'num' }, els[id].index), el('span', {}, stepText(id))))));
   const unchecked = order.filter((id) => !results.steps[id]?.status);
   const broken = order.filter((id) => results.steps[id]?.status === 'fail');
-  dlg.replaceChildren(
+  dlg.replaceChildren(...[
     el('h2', {}, 'Завершить проверку?'),
     el('div', { class: 'counts' }, `Работает ${c.pass}, с замечаниями ${c.issue}, не работает ${c.fail}, пропущено ${c.skip}, не проверено ${c.none}.`),
     broken.length ? el('div', {}, el('b', {}, 'Не работает:'), list(broken)) : null,
     unchecked.length ? el('div', {}, el('b', {}, 'Не проверены:'), list(unchecked)) : null,
     el('div', { class: 'actions' },
       el('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Вернуться'),
-      el('button', { type: 'button', class: 'btn primary', onclick: finish }, 'Завершить')));
+      el('button', { type: 'button', class: 'btn primary', onclick: finish }, 'Завершить')),
+  ].filter(Boolean)); // replaceChildren would print a null as text
   dlg.showModal();
 }
 function stepText(id) {
