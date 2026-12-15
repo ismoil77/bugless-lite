@@ -82,6 +82,7 @@ Path: `<run folder>/steps.json`.
 - `request` (optional): an API call the page can run with a button: `{ "method": "POST", "url": "http://localhost:3000/api/orders", "headers": { "Authorization": "Bearer test" }, "body": { "items": [1] } }`. Only `http`/`https`, local stand only. See `templates/api.md`.
 - `images` (optional): pictures in `files/` shown in the step (a mockup from `.bugless/references/` to compare with).
 - In `do`, `expect` and `prepared`, text in `backticks` is shown as code and copied on click; keep each one within a line.
+- Everything the person opens, types or copies (a page address, login, password, email, field value, SQL, command) goes in its own backticks, one value per pair: "open `http://localhost:3000/orders/3`, sign in as `adm@example.com` / `password`". Never a bare address or value.
 - Every step needs `do` and `expect` text, every `prepared` item a `label`. Ids: unique, letters, digits and `-` only. `url` only for `http` and `https` addresses.
 
 Rules for steps:

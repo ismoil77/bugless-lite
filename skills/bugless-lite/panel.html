@@ -192,9 +192,23 @@ function banner(text) {
 }
 
 // `code` in texts: shown as code, copied on click.
+// Addresses and emails outside backticks become the same copyable chips: whatever the person opens or types is one click away.
+const BARE = /https?:\/\/[^\s`<>«»"']+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+function chips(text) {
+  const out = [];
+  let at = 0;
+  for (const m of text.matchAll(BARE)) {
+    const value = m[0].replace(/[.,;:!?)\]»]+$/, ''); // the sentence's own punctuation stays text
+    out.push(text.slice(at, m.index), { code: value });
+    at = m.index + value.length;
+  }
+  out.push(text.slice(at));
+  return out.filter((x) => x !== '');
+}
 function rich(text) {
-  return String(text || '').split('`').map((part, i) => {
-    if (i % 2 === 0) return document.createTextNode(part);
+  return String(text || '').split('`').flatMap((part, i) => (i % 2 === 0 ? chips(part) : [{ code: part }])).map((x) => {
+    if (typeof x === 'string') return document.createTextNode(x);
+    const part = x.code;
     return el('code', { title: part + ' (нажмите, чтобы скопировать)', onclick: (e) => {
       e.stopPropagation();
       navigator.clipboard.writeText(part).then(() => toast('Скопировано: ' + part), () => {});
