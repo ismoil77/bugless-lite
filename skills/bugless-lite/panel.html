@@ -1,0 +1,559 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>bugless-lite</title>
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff; --surface: #f5f6f8; --border: #e2e4e8; --text: #1b1d21; --muted: #676d78; --focus: #2f6fed;
+  --pass: #1f8a4c; --pass-bg: #e7f5ec; --issue: #a86512; --issue-bg: #fdf3e3; --fail: #c53030; --fail-bg: #fdeaea; --skip: #6b7280; --skip-bg: #eef0f3;
+  --r: 8px; --font: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181c; --surface: #1f2228; --border: #30343c; --text: #e8eaee; --muted: #9aa0ab; --focus: #6d9bff;
+    --pass: #4cc27f; --pass-bg: #173325; --issue: #e3a54f; --issue-bg: #3a2c16; --fail: #f07575; --fail-bg: #3d1d1f; --skip: #9aa0ab; --skip-bg: #2a2e35;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 var(--font); }
+button, textarea, input { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+header { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--border); padding: 10px 12px; display: grid; gap: 8px; }
+.top { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.top h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.progress { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
+.bar { flex: 1; height: 6px; border-radius: 3px; background: var(--surface); overflow: hidden; display: flex; }
+.bar span { height: 100%; }
+.bar .pass { background: var(--pass); } .bar .issue { background: var(--issue); } .bar .fail { background: var(--fail); } .bar .skip { background: var(--skip); }
+
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 10px; border-radius: var(--r); border: 1px solid var(--border); background: var(--bg); white-space: nowrap; }
+.btn:hover { background: var(--surface); }
+.btn.primary { background: var(--text); color: var(--bg); border-color: var(--text); }
+.btn.primary:hover { opacity: .9; }
+.btn.small { height: 26px; padding: 0 8px; font-size: 12px; }
+.btn[hidden] { display: none; }
+
+main { padding: 12px; display: grid; gap: 16px; }
+.banner { margin: 8px 12px 0; padding: 8px 10px; border-radius: var(--r); background: var(--fail-bg); color: var(--fail); font-size: 13px; }
+.banner[hidden] { display: none; }
+
+details.prepared { border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); }
+details.prepared summary { cursor: pointer; padding: 8px 10px; font-weight: 600; }
+.prep { display: grid; gap: 6px; padding: 0 10px 10px; }
+.prep-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.prep-row .t { flex: 1 1 220px; min-width: 0; overflow-wrap: anywhere; }
+.prep-row .btn { margin-left: auto; }
+.prep code { display: inline-block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
+.prep-row b { font-weight: 600; margin-right: 4px; }
+.summary { color: var(--muted); margin: 0; }
+
+.scenario h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: none; }
+.steps { display: grid; gap: 8px; }
+.step { border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: var(--r); padding: 10px; display: grid; gap: 8px; background: var(--bg); scroll-margin: 110px 0 12px; }
+.step.active { box-shadow: 0 0 0 2px var(--focus); }
+.step[data-status="pass"] { border-left-color: var(--pass); }
+.step[data-status="issue"] { border-left-color: var(--issue); }
+.step[data-status="fail"] { border-left-color: var(--fail); }
+.step[data-status="skip"] { border-left-color: var(--skip); }
+.step[data-status="pass"]:not(.active) .body { opacity: .62; }
+.do { display: flex; gap: 8px; align-items: baseline; }
+.num { flex: none; min-width: 28px; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
+.do .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.expect { margin-left: 36px; padding: 6px 8px; border-radius: 6px; background: var(--surface); overflow-wrap: anywhere; }
+.expect .label, .prev .label { display: block; font-size: 11px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
+.expect ul { margin: 2px 0; padding-left: 18px; }
+.extras { margin-left: 36px; display: flex; flex-wrap: wrap; gap: 6px; }
+.prev { margin-left: 36px; display: grid; gap: 6px; font-size: 13px; }
+.prev > div { padding: 6px 8px; border-radius: 6px; background: var(--surface); overflow-wrap: anywhere; }
+pre.req { margin: 0 0 0 36px; padding: 6px 8px; border-radius: 6px; background: var(--surface); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
+code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 4px; border-radius: 4px; background: var(--surface); border: 1px solid var(--border); cursor: copy; overflow-wrap: anywhere; }
+.expect code { background: var(--bg); }
+
+.statuses { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
+.statuses button { height: 30px; padding: 0 4px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.statuses button:hover { background: var(--surface); }
+.statuses button[aria-pressed="true"][data-s="pass"] { background: var(--pass-bg); border-color: var(--pass); color: var(--pass); }
+.statuses button[aria-pressed="true"][data-s="issue"] { background: var(--issue-bg); border-color: var(--issue); color: var(--issue); }
+.statuses button[aria-pressed="true"][data-s="fail"] { background: var(--fail-bg); border-color: var(--fail); color: var(--fail); }
+.statuses button[aria-pressed="true"][data-s="skip"] { background: var(--skip-bg); border-color: var(--skip); color: var(--skip); }
+
+.note { display: grid; gap: 6px; }
+.note[hidden] { display: none; }
+textarea { width: 100%; min-height: 56px; resize: vertical; padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); }
+.attach { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.thumbs { display: flex; flex-wrap: wrap; gap: 6px; }
+.thumbs:empty { display: none; }
+.thumb { position: relative; width: 64px; height: 48px; border-radius: 6px; border: 1px solid var(--border); overflow: hidden; background: var(--surface); }
+.thumb img, .thumb video { width: 100%; height: 100%; object-fit: cover; display: block; cursor: zoom-in; }
+.thumb .file { display: grid; place-items: center; height: 100%; font-size: 11px; color: var(--muted); padding: 2px; text-align: center; overflow-wrap: anywhere; }
+.thumb button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 0; background: #000a; color: #fff; display: grid; place-items: center; }
+.thumb button svg.i { width: 12px; height: 12px; }
+.link { border: 0; background: none; padding: 0; color: var(--muted); font-size: 12px; text-decoration: underline; justify-self: start; }
+
+.general { border: 1px dashed var(--border); border-radius: var(--r); padding: 10px; display: grid; gap: 8px; }
+.general h2 { margin: 0; font-size: 13px; font-weight: 600; }
+.general p { margin: 0; color: var(--muted); font-size: 12px; }
+.finish-row { display: flex; justify-content: flex-end; padding-bottom: 16px; }
+
+dialog { border: 1px solid var(--border); border-radius: 12px; padding: 16px; width: min(360px, calc(100vw - 24px)); background: var(--bg); color: var(--text); }
+dialog::backdrop { background: #0006; }
+dialog h2 { margin: 0 0 8px; font-size: 16px; }
+dialog ul { list-style: none; margin: 4px 0 10px; padding: 0; display: grid; gap: 2px; max-height: 40vh; overflow: auto; }
+dialog li button { display: flex; gap: 8px; width: 100%; border: 0; border-radius: 6px; background: none; padding: 4px 6px; text-align: left; color: inherit; }
+dialog li button:hover { background: var(--surface); }
+dialog li .num { min-width: 28px; }
+dialog .counts { margin-bottom: 10px; color: var(--muted); }
+.actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+.viewer { position: fixed; inset: 0; z-index: 5; background: #000d; display: grid; place-items: center; padding: 12px; cursor: zoom-out; }
+.viewer img, .viewer video { max-width: 100%; max-height: 100%; }
+.viewer[hidden] { display: none; }
+.toast { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 6; background: var(--text); color: var(--bg); padding: 6px 12px; border-radius: var(--r); font-size: 13px; max-width: calc(100vw - 24px); }
+.toast[hidden] { display: none; }
+.done { min-height: 100vh; display: grid; place-content: center; gap: 8px; text-align: center; padding: 24px; }
+.done h1 { margin: 0; font-size: 18px; }
+.done p { margin: 0; color: var(--muted); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- Lucide icons (ISC license): check, x, external-link, camera, upload, play -->
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></symbol>
+  <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 3 20 12 6 21Z"/></symbol>
+</svg>
+<header>
+  <div class="top"><h1 id="title">Загрузка…</h1><button class="btn primary" id="finish" hidden>Завершить</button></div>
+  <div class="progress"><div class="bar" id="bar"></div><span id="count"></span></div>
+</header>
+<div class="banner" id="banner" hidden></div>
+<main id="main"></main>
+<dialog id="dlg"></dialog>
+<div class="viewer" id="viewer" hidden></div>
+<div class="toast" id="toast" hidden></div>
+<script>
+'use strict';
+// Where the panel lives: ?host=ext inside the extension's side panel (screenshots and opening pages go through it),
+// otherwise a narrow window whose opener is the app's tab.
+const HOST_EXT = new URLSearchParams(location.search).get('host') === 'ext';
+const GENERAL = '_general';
+const STATUSES = [['pass', 'Работает', '1'], ['issue', 'Замечания', '2'], ['fail', 'Не работает', '3'], ['skip', 'Пропуск', 's']];
+const STATUS_TEXT = { pass: 'работает', issue: 'с замечаниями', fail: 'не работает', skip: 'пропущен' };
+
+let run = null;      // { name, title } from /run
+let data = null;     // steps.json
+let results = { steps: {} };
+let order = [];      // step ids in page order
+const els = {};      // id -> { card, index, note, text, thumbs, buttons }
+let active = null;
+let finished = false;
+
+const $ = (id) => document.getElementById(id);
+function el(tag, props = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (v == null || v === false) continue;
+    if (k === 'class') node.className = v;
+    else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
+    else if (k in node && k !== 'list') node[k] = v;
+    else node.setAttribute(k, v);
+  }
+  node.append(...children.filter((c) => c != null && c !== false && c !== ""));
+  return node;
+}
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'i');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', '#i-' + name);
+  svg.append(use);
+  return svg;
+}
+let toastTimer;
+function toast(text) {
+  const t = $('toast');
+  t.textContent = text;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2200);
+}
+function banner(text) {
+  $('banner').textContent = text || '';
+  $('banner').hidden = !text;
+}
+
+// `code` in texts: shown as code, copied on click.
+function rich(text) {
+  return String(text || '').split('`').map((part, i) => {
+    if (i % 2 === 0) return document.createTextNode(part);
+    return el('code', { title: part + ' (нажмите, чтобы скопировать)', onclick: (e) => {
+      e.stopPropagation();
+      navigator.clipboard.writeText(part).then(() => toast('Скопировано: ' + part), () => {});
+    } }, part);
+  });
+}
+// Expected text: one block per line; consecutive "- " lines form one list.
+const LIST_ITEM = /^\s*-\s+(?=\S)/;
+function richLines(text) {
+  const out = [];
+  let list = null;
+  for (const line of String(text || '').split(/\r\n?|\n/)) {
+    if (LIST_ITEM.test(line)) {
+      if (!list) out.push(list = el('ul'));
+      list.append(el('li', {}, ...rich(line.replace(LIST_ITEM, ''))));
+    } else if (line.trim()) {
+      list = null;
+      out.push(el('div', {}, ...rich(line)));
+    }
+  }
+  return out;
+}
+
+// --- the host: extension side panel or narrow window
+const pending = new Map();
+let msgSeq = 0;
+function askHost(type, extra = {}) {
+  return new Promise((resolve, reject) => {
+    const id = ++msgSeq;
+    pending.set(id, { resolve, reject });
+    parent.postMessage({ bugless: type, id, ...extra }, '*');
+    setTimeout(() => { if (pending.delete(id)) reject(new Error('no answer')); }, 10000);
+  });
+}
+window.addEventListener('message', (e) => {
+  if (e.source !== parent || !e.data || !e.data.reply) return;
+  const p = pending.get(e.data.reply);
+  if (!p) return;
+  pending.delete(e.data.reply);
+  e.data.error ? p.reject(new Error(e.data.error)) : p.resolve(e.data);
+});
+function openApp(url) {
+  if (HOST_EXT) return askHost('open', { url }).catch(() => window.open(url, '_blank'));
+  try {
+    if (window.opener && !window.opener.closed) {
+      window.opener.location.href = url;
+      return window.opener.focus();
+    }
+  } catch {}
+  window.open(url, 'bugless-app');
+}
+
+// --- saving
+let saveTimer = null;
+let saving = Promise.resolve();
+function headers() { return { 'x-bugless-run': run.name }; }
+function changed() {
+  results.updatedAt = new Date().toISOString();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 300);
+  paintProgress();
+}
+function save() {
+  clearTimeout(saveTimer);
+  const body = JSON.stringify(results);
+  saving = saving.then(() => fetch('results.json', { method: 'PUT', headers: { ...headers(), 'content-type': 'application/json' }, body }))
+    .then((r) => {
+      if (r.status === 409) banner('Эта проверка уже завершена или открыта другая. Закройте окно.');
+      else if (!r.ok) banner('Не сохранилось: ' + r.status);
+      else banner('');
+      return r;
+    }, () => banner('Нет связи с сервером bugless-lite. Отметки сохранятся, когда он снова запустится.'));
+  return saving;
+}
+
+function stepOf(id) {
+  return (results.steps[id] ||= {});
+}
+function mediaOf(id) {
+  return id === GENERAL ? (results.noteMedia || []) : (results.steps[id]?.media || []);
+}
+function setMedia(id, list) {
+  if (id === GENERAL) {
+    results.noteMedia = list;
+    stepOf(GENERAL).media = list;
+  } else stepOf(id).media = list;
+}
+
+async function upload(id, file) {
+  if (finished) return;
+  const fromName = /\.(\w{1,8})$/.exec(file.name || '');
+  const ext = (fromName ? fromName[1] : (file.type.split('/')[1] || 'bin').replace(/^x-/, '').replace(/\W/g, '')).toLowerCase();
+  const name = `${(id === GENERAL ? 'note' : id).replace(/[^\w-]/g, '_')}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  let r;
+  try {
+    r = await fetch('media/' + name, { method: 'PUT', headers: headers(), body: file });
+  } catch {
+    return banner('Файл не загрузился: нет связи с сервером.');
+  }
+  if (!r.ok) return toast('Файл не загрузился: ' + r.status);
+  setMedia(id, [...mediaOf(id), 'media/' + name]);
+  paintMedia(id);
+  changed();
+  toast(id === GENERAL ? 'Прикреплено к общим замечаниям' : 'Прикреплено к шагу ' + els[id].index);
+}
+
+async function captureTab(id) {
+  try {
+    const { dataUrl } = await askHost('capture');
+    const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), (ch) => ch.charCodeAt(0)); // the page may not fetch data: URLs
+    const blob = new Blob([bytes], { type: 'image/png' });
+    await upload(id, new File([blob], 'screen.png', { type: 'image/png' }));
+    showNote(id);
+  } catch (e) {
+    toast('Скрин не снялся: ' + e.message);
+  }
+}
+
+function viewer(src, isVideo) {
+  const v = $('viewer');
+  v.replaceChildren(isVideo ? el('video', { src, controls: true, autoplay: true }) : el('img', { src, alt: '' }));
+  v.hidden = false;
+}
+$('viewer').addEventListener('click', (e) => { if (e.target === e.currentTarget || e.target.tagName === 'IMG') e.currentTarget.hidden = true; });
+
+function thumb(src, { onRemove } = {}) {
+  const isImg = /\.(png|jpe?g|gif|webp)$/i.test(src);
+  const isVideo = /\.(webm|mp4|mov)$/i.test(src);
+  const inner = isImg ? el('img', { src, alt: '', loading: 'lazy', onclick: () => viewer(src) })
+    : isVideo ? el('video', { src, muted: true, onclick: () => viewer(src, true) })
+    : el('a', { class: 'file', href: src, download: '' }, src.split('/').pop());
+  return el('div', { class: 'thumb' }, inner,
+    onRemove && el('button', { type: 'button', title: 'Убрать', 'aria-label': 'Убрать вложение', onclick: onRemove }, icon('x')));
+}
+function paintMedia(id) {
+  const box = id === GENERAL ? generalThumbs : els[id].thumbs;
+  box.replaceChildren(...mediaOf(id).map((m) => thumb(m, { onRemove: () => {
+    setMedia(id, mediaOf(id).filter((x) => x !== m));
+    paintMedia(id);
+    changed();
+  } })));
+}
+
+function attachRow(id) {
+  const input = el('input', { type: 'file', multiple: true, hidden: true, accept: 'image/*,video/*,.txt,.log,.json,.csv,.har,.pdf',
+    onchange: () => { [...input.files].forEach((f) => upload(id, f)); input.value = ''; } });
+  return el('div', { class: 'attach' },
+    HOST_EXT && el('button', { type: 'button', class: 'btn small', title: 'Снимок видимой части вкладки с приложением', onclick: () => captureTab(id) }, icon('camera'), 'Скрин вкладки'),
+    el('button', { type: 'button', class: 'btn small', onclick: () => input.click() }, icon('upload'), 'Файл'),
+    input);
+}
+
+function showNote(id) {
+  const e = els[id];
+  e.note.hidden = false;
+  e.more.hidden = true;
+}
+
+function setStatus(id, s) {
+  if (finished) return;
+  const st = stepOf(id);
+  st.status = st.status === s ? undefined : s; // a second press takes the mark off
+  if (!st.status) delete st.status;
+  paintStep(id);
+  changed();
+  if (st.status === 'pass') {
+    const next = order.find((x, i) => i > order.indexOf(id) && !results.steps[x]?.status);
+    if (next) setActive(next, true);
+  } else if (st.status) {
+    showNote(id);
+    els[id].text.focus({ preventScroll: true });
+  }
+}
+function paintStep(id) {
+  const e = els[id];
+  const st = results.steps[id] || {};
+  e.card.dataset.status = st.status || '';
+  for (const b of e.buttons) b.setAttribute('aria-pressed', String(b.dataset.s === st.status));
+  if (st.status && st.status !== 'pass' || st.comment || (st.media || []).length) showNote(id);
+}
+function setActive(id, scroll) {
+  if (active && els[active]) els[active].card.classList.remove('active');
+  active = id;
+  if (!id) return;
+  els[id].card.classList.add('active');
+  if (scroll) els[id].card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+
+function runRequest(st, out) {
+  out.textContent = 'Выполняется…';
+  fetch('try/' + encodeURIComponent(st.id), { method: 'PUT', headers: headers() })
+    .then((r) => r.json())
+    .then((r) => {
+      let body = r.body ?? '';
+      try { body = JSON.stringify(JSON.parse(body), null, 2); } catch {}
+      out.textContent = r.error ? 'Ошибка: ' + r.error : `${r.status} ${r.statusText || ''}\n${String(body).slice(0, 4000)}`;
+    }, (e) => { out.textContent = 'Ошибка: ' + e.message; });
+}
+
+function stepCard(sc, st, si, ti) {
+  const index = `${si + 1}.${ti + 1}`;
+  const text = el('textarea', { placeholder: 'Что не так? Можно вставить скрин через Ctrl+V', 'aria-label': 'Комментарий к шагу ' + index,
+    value: results.steps[st.id]?.comment || '',
+    oninput: () => { stepOf(st.id).comment = text.value; changed(); } });
+  const thumbs = el('div', { class: 'thumbs' });
+  const note = el('div', { class: 'note', hidden: true }, text, attachRow(st.id), thumbs);
+  const more = el('button', { type: 'button', class: 'link', onclick: () => { showNote(st.id); text.focus(); } }, 'Комментарий или файл');
+  const buttons = STATUSES.map(([s, label, key]) => el('button', { type: 'button', 'data-s': s, title: `${label} (клавиша ${key})`, 'aria-pressed': 'false',
+    onclick: () => { setActive(st.id); setStatus(st.id, s); } }, label));
+  const req = st.request;
+  const reqOut = req && el('pre', { class: 'req' }, `${(req.method || 'GET').toUpperCase()} ${req.url}` + (req.body !== undefined ? '\n' + (typeof req.body === 'string' ? req.body : JSON.stringify(req.body, null, 2)) : ''));
+  const prev = st.previous;
+  const card = el('article', { class: 'step', id: 'step-' + st.id, tabindex: '-1', onclick: () => setActive(st.id), onfocusin: () => setActive(st.id) },
+    el('div', { class: 'body' },
+      el('div', { class: 'do' }, el('span', { class: 'num' }, index), el('div', { class: 'text' }, ...rich(st.do))),
+      st.expect && el('div', { class: 'expect' }, el('span', { class: 'label' }, 'Ожидается'), ...richLines(st.expect))),
+    prev && el('div', { class: 'prev' },
+      el('div', {}, el('span', { class: 'label' }, 'Было: ' + (STATUS_TEXT[prev.status] || 'не отмечен')), ...rich(prev.comment || ''),
+        (prev.media || []).length ? el('div', { class: 'thumbs' }, ...prev.media.map((m) => thumb('files/' + m))) : null),
+      prev.fix && el('div', {}, el('span', { class: 'label' }, 'Что исправлено'), ...rich(prev.fix))),
+    (st.images || []).length ? el('div', { class: 'extras thumbs' }, ...st.images.map((m) => thumb('files/' + m))) : null,
+    reqOut,
+    (st.url || req) && el('div', { class: 'extras' },
+      st.url && el('button', { type: 'button', class: 'btn small', title: st.url, onclick: () => openApp(st.url) }, icon('external'), 'Открыть страницу'),
+      req && el('button', { type: 'button', class: 'btn small', onclick: () => runRequest(st, reqOut) }, icon('play'), 'Выполнить запрос')),
+    el('div', { class: 'statuses', role: 'group', 'aria-label': 'Результат шага ' + index }, ...buttons),
+    more, note);
+  els[st.id] = { card, index, note, text, thumbs, buttons, more };
+  return card;
+}
+
+let generalText, generalThumbs;
+function render() {
+  document.title = (data.title || 'Проверка') + ' — bugless-lite';
+  $('title').textContent = data.title || 'Проверка';
+  $('title').title = data.title || '';
+  $('finish').hidden = false;
+  const main = $('main');
+  main.replaceChildren();
+  if (data.summary) main.append(el('p', { class: 'summary' }, ...rich(data.summary)));
+  if ((data.prepared || []).length) {
+    main.append(el('details', { class: 'prepared', open: true },
+      el('summary', {}, 'Подготовлено'),
+      el('div', { class: 'prep' }, ...data.prepared.map((p) => el('div', { class: 'prep-row' },
+        el('div', { class: 't' }, el('b', {}, p.label + ':'), ...rich(p.text)),
+        p.url ? el('button', { type: 'button', class: 'btn small', title: p.url, onclick: () => openApp(p.url) }, icon('external'), 'Открыть')
+          : p.file ? el('a', { class: 'btn small', href: 'files/' + encodeURIComponent(p.file), download: p.file }, 'Скачать') : null)))));
+  }
+  order = [];
+  data.scenarios.forEach((sc, si) => {
+    main.append(el('section', { class: 'scenario' },
+      el('h2', {}, `${si + 1}. ${sc.title || ''}`),
+      el('div', { class: 'steps' }, ...sc.steps.map((st, ti) => { order.push(st.id); return stepCard(sc, st, si, ti); }))));
+  });
+  generalText = el('textarea', { placeholder: 'Про фичу целиком, не про один шаг', 'aria-label': 'Общие замечания', value: results.note || '',
+    oninput: () => { results.note = generalText.value; stepOf(GENERAL).comment = generalText.value; changed(); } });
+  generalThumbs = el('div', { class: 'thumbs' });
+  main.append(el('section', { class: 'general' }, el('h2', {}, 'Общие замечания'), el('p', {}, 'Всё, что не относится к одному шагу.'),
+    generalText, attachRow(GENERAL), generalThumbs));
+  main.append(el('div', { class: 'finish-row' }, el('button', { type: 'button', class: 'btn primary', onclick: openFinish }, 'Завершить проверку')));
+  for (const id of order) { paintStep(id); paintMedia(id); }
+  paintMedia(GENERAL);
+  paintProgress();
+  setActive(order.find((id) => !results.steps[id]?.status) || order[0], false);
+}
+
+function counts() {
+  const c = { pass: 0, issue: 0, fail: 0, skip: 0, none: 0 };
+  for (const id of order) c[results.steps[id]?.status || 'none']++;
+  return c;
+}
+function paintProgress() {
+  if (!order.length) return;
+  const c = counts();
+  const done = order.length - c.none;
+  $('bar').replaceChildren(...['pass', 'issue', 'fail', 'skip'].map((s) => el('span', { class: s, style: `width:${(c[s] / order.length) * 100}%` })));
+  $('count').textContent = `${done} из ${order.length}`;
+}
+
+function openFinish() {
+  const c = counts();
+  const dlg = $('dlg');
+  const go = (id) => () => { dlg.close(); setActive(id, true); els[id].card.focus({ preventScroll: true }); };
+  const list = (ids) => el('ul', {}, ...ids.map((id) => el('li', {}, el('button', { type: 'button', onclick: go(id) }, el('span', { class: 'num' }, els[id].index), el('span', {}, stepText(id))))));
+  const unchecked = order.filter((id) => !results.steps[id]?.status);
+  const broken = order.filter((id) => results.steps[id]?.status === 'fail');
+  dlg.replaceChildren(
+    el('h2', {}, 'Завершить проверку?'),
+    el('div', { class: 'counts' }, `Работает ${c.pass}, с замечаниями ${c.issue}, не работает ${c.fail}, пропущено ${c.skip}, не проверено ${c.none}.`),
+    broken.length ? el('div', {}, el('b', {}, 'Не работает:'), list(broken)) : null,
+    unchecked.length ? el('div', {}, el('b', {}, 'Не проверены:'), list(unchecked)) : null,
+    el('div', { class: 'actions' },
+      el('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Вернуться'),
+      el('button', { type: 'button', class: 'btn primary', onclick: finish }, 'Завершить')));
+  dlg.showModal();
+}
+function stepText(id) {
+  for (const sc of data.scenarios) for (const st of sc.steps) if (st.id === id) {
+    const t = String(st.do || '').replace(/`/g, '');
+    return t.length > 60 ? t.slice(0, 59) + '…' : t;
+  }
+  return '';
+}
+async function finish() {
+  results.finished = true;
+  results.updatedAt = new Date().toISOString();
+  const r = await save();
+  if (!r || !r.ok) { results.finished = false; return; }
+  finished = true;
+  $('dlg').close();
+  if (HOST_EXT) parent.postMessage({ bugless: 'finished' }, '*');
+  document.body.replaceChildren(el('div', { class: 'done' }, el('h1', {}, 'Готово'), el('p', {}, 'Итог ушёл в Claude Code. Окно можно закрыть.')));
+}
+
+// A pasted picture goes to the step being worked on (or the general notes when its field has focus).
+document.addEventListener('paste', (e) => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (!files.length) return;
+  if (e.clipboardData.getData('text/plain') && e.target.matches?.('textarea, input')) return; // copied text with a picture of it
+  const id = e.target === generalText ? GENERAL : active;
+  if (!id) return;
+  e.preventDefault();
+  files.forEach((f) => upload(id, f));
+});
+
+document.addEventListener('keydown', (e) => {
+  if (finished || e.ctrlKey || e.metaKey || e.altKey || $('dlg').open) return;
+  if (e.key === 'Escape' && !$('viewer').hidden) return ($('viewer').hidden = true);
+  if (e.target.matches?.('textarea, input, select')) {
+    if (e.key === 'Escape') e.target.blur();
+    return;
+  }
+  const i = order.indexOf(active);
+  if (e.key === 'j' || e.key === 'ArrowDown' && e.shiftKey) { e.preventDefault(); setActive(order[Math.min(order.length - 1, i + 1)], true); return; }
+  if (e.key === 'k' || e.key === 'ArrowUp' && e.shiftKey) { e.preventDefault(); setActive(order[Math.max(0, i - 1)], true); return; }
+  const s = STATUSES.find((x) => x[2] === e.key.toLowerCase());
+  if (s && active) { e.preventDefault(); setStatus(active, s[0]); }
+  if (e.key === 'c' && active) { e.preventDefault(); showNote(active); els[active].text.focus(); }
+});
+$('finish').addEventListener('click', openFinish);
+window.addEventListener('beforeunload', () => { if (saveTimer) save(); });
+
+(async function start() {
+  try {
+    run = await (await fetch('run')).json();
+    data = await (await fetch('steps.json')).json();
+    results = await (await fetch('results.json')).json();
+  } catch (e) {
+    $('title').textContent = 'bugless-lite';
+    return banner('Сервер bugless-lite не отвечает. Запустите проверку из Claude Code ещё раз.');
+  }
+  results.steps ||= {};
+  if (results.finished) {
+    finished = true;
+    document.body.replaceChildren(el('div', { class: 'done' }, el('h1', {}, 'Проверка уже завершена'), el('p', {}, 'Итог в Claude Code.')));
+    return;
+  }
+  render();
+})();
+</script>
+</body>
+</html>

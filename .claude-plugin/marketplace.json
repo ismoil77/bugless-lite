@@ -1,0 +1,8 @@
+{
+  "name": "bugless-lite",
+  "description": "The bugless-lite plugin for Claude Code.",
+  "owner": { "name": "ismoil77" },
+  "plugins": [
+    { "name": "bugless-lite", "source": "./", "description": "Simple manual checks: a plain checklist next to the app." }
+  ]
+}
