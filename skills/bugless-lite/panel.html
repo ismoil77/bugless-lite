@@ -74,6 +74,9 @@ details.prepared summary { cursor: pointer; padding: 8px 10px; font-weight: 600;
 pre.req { margin: 0 0 0 36px; padding: 6px 8px; border-radius: 6px; background: var(--surface); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
 code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 1px 4px; border-radius: 4px; background: var(--surface); border: 1px solid var(--border); cursor: copy; overflow-wrap: anywhere; }
 .expect code { background: var(--bg); }
+.name-chip { cursor: copy; border-radius: 3px; text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: 3px; }
+.name-chip:hover { background: var(--surface); text-decoration-color: currentColor; }
+.expect .name-chip:hover { background: var(--bg); }
 
 .statuses { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
 .statuses button { height: 30px; padding: 0 4px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -192,12 +195,20 @@ function banner(text) {
 }
 
 // `code` in texts: shown as code, copied on click.
-// Addresses and emails outside backticks become the same copyable chips: whatever the person opens or types is one click away.
-const BARE = /https?:\/\/[^\s`<>«»"']+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+// Bare addresses and emails become value chips; names in «ёлочках» or "quotes" (a button, a page, a title to search for)
+// become name chips: the quotes stay as text, the name inside copies on click.
+const BARE = /https?:\/\/[^\s`<>«»"']+|[\w.+-]+@[\w-]+(?:\.[\w-]+)+|«([^«»\n]{1,120})»|“([^“”\n]{1,120})”|"([^"\n]{1,120})"/g;
 function chips(text) {
   const out = [];
   let at = 0;
   for (const m of text.matchAll(BARE)) {
+    const name = m[1] ?? m[2] ?? m[3];
+    if (name !== undefined) {
+      if (!name.trim()) continue;
+      out.push(text.slice(at, m.index), m[0][0], { name }, m[0].slice(-1));
+      at = m.index + m[0].length;
+      continue;
+    }
     const value = m[0].replace(/[.,;:!?)\]»]+$/, ''); // the sentence's own punctuation stays text
     out.push(text.slice(at, m.index), { code: value });
     at = m.index + value.length;
@@ -208,12 +219,15 @@ function chips(text) {
 function rich(text) {
   return String(text || '').split('`').flatMap((part, i) => (i % 2 === 0 ? chips(part) : [{ code: part }])).map((x) => {
     if (typeof x === 'string') return document.createTextNode(x);
-    const part = x.code;
-    return el('code', { title: part + ' (нажмите, чтобы скопировать)', onclick: (e) => {
-      e.stopPropagation();
-      navigator.clipboard.writeText(part).then(() => toast('Скопировано: ' + part), () => {});
-    } }, part);
+    return x.name !== undefined ? chip(x.name, 'name') : chip(x.code);
   });
+}
+// A value to open, type or copy: shown as code, copied on click. A name keeps the text's own font.
+function chip(part, kind) {
+  return el(kind === 'name' ? 'span' : 'code', { class: kind === 'name' ? 'name-chip' : null, title: part + ' (нажмите, чтобы скопировать)', onclick: (e) => {
+    e.stopPropagation();
+    navigator.clipboard.writeText(part).then(() => toast('Скопировано: ' + part), () => {});
+  } }, part);
 }
 // Expected text: one block per line; consecutive "- " lines form one list.
 const LIST_ITEM = /^\s*-\s+(?=\S)/;
