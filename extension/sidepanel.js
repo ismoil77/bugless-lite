@@ -6,6 +6,9 @@ const LAST = 4747 + 99 + 20; // preferredPort() range plus its 20 retries
 const frame = document.getElementById('frame');
 const wait = document.getElementById('wait');
 let current = null; // { port, name, startedAt }
+const params = new URLSearchParams(location.search);
+const TAB = Number(params.get('tab')) || null; // the tab this panel belongs to
+let wantPort = Number(params.get('port')) || null; // known when opened from the launcher: no scanning needed
 
 async function probe(port) {
   try {
@@ -29,7 +32,8 @@ function show(run) {
   frame.hidden = false;
   wait.hidden = true;
 }
-function showWait(title, text) {
+function showWait(title, text, closable) {
+  document.getElementById('close').hidden = !closable;
   current = null;
   frame.hidden = true;
   frame.removeAttribute('src');
@@ -39,10 +43,14 @@ function showWait(title, text) {
 }
 
 async function loop() {
+  if (document.hidden) return setTimeout(loop, 2000); // nothing to do while the panel is not seen
   if (current) {
-    // The server exits on Finish: then go back to waiting for the next run.
+    // The server exits on Finish: then the panel says so and can be closed.
     const alive = await probe(current.port);
-    if (!alive || alive.name !== current.name) showWait('Ждём проверку', 'Проверка закончилась. Следующая появится здесь сама.');
+    if (!alive || alive.name !== current.name) showWait('Готово', 'Проверка закончилась. Панель можно закрыть.', true);
+  } else if (wantPort) {
+    const run = await probe(wantPort);
+    if (run) show(run);
   } else {
     const runs = await scan();
     const pick = document.getElementById('pick');
@@ -58,10 +66,16 @@ async function loop() {
       document.getElementById('wait-text').textContent = 'Выбери, какую открыть.';
     } else pick.hidden = true;
   }
-  setTimeout(loop, current ? 4000 : 2000);
+  setTimeout(loop, current || wantPort ? 3000 : 5000);
 }
 
+document.getElementById('close').addEventListener('click', async () => {
+  if (TAB) await chrome.runtime.sendMessage({ type: 'close-panel', tab: TAB }).catch(() => {});
+  window.close();
+});
+
 async function activeTab() {
+  if (TAB) return chrome.tabs.get(TAB);
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab;
 }
@@ -81,7 +95,8 @@ window.addEventListener('message', async (e) => {
       await chrome.tabs.update(tab.id, { url: m.url });
       reply({});
     } else if (m.bugless === 'finished') {
-      setTimeout(() => showWait('Готово', 'Итог ушёл в Claude Code. Следующая проверка появится здесь сама.'), 1500);
+      wantPort = null;
+      setTimeout(() => showWait('Готово', 'Итог ушёл в Claude Code. Панель можно закрыть.', true), 1500);
     }
   } catch (err) {
     reply({ error: String(err && err.message || err) });

@@ -24,10 +24,10 @@ const STEPS = {
   ] }],
 };
 
-function runDir() {
+function runDir(steps = STEPS) {
   const dir = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-e2e-')), '.bugless', 'threads', 'r1');
   fs.mkdirSync(dir, { recursive: true });
-  fs.writeFileSync(path.join(dir, 'steps.json'), JSON.stringify(STEPS));
+  fs.writeFileSync(path.join(dir, 'steps.json'), JSON.stringify(steps));
   return dir;
 }
 
@@ -97,6 +97,51 @@ test('popup window: marks, comment, reload keeps them, finish writes results.jso
   assert.equal(r.steps['s1-2'].comment, 'Поле не очищается');
   assert.equal(r.steps['s1-3'].status, 'fail');
   assert.deepEqual(errors, []);
+});
+
+test('extension: the launcher puts the panel on its own tab only, and the tab becomes the app', { skip }, async (t) => {
+  // A stand-in for the app under test, on its own port.
+  const app = require('node:http').createServer((q, r) => r.end('<title>app</title>app'));
+  await new Promise((r) => app.listen(0, '127.0.0.1', r));
+  const appUrl = `http://127.0.0.1:${app.address().port}/`;
+  const dir = runDir({ ...STEPS, prepared: [{ label: 'Стенд', text: '`' + appUrl + '`', url: appUrl }] });
+  const s = await start(dir);
+  const ctx = await playwright.chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-prof-')), {
+    channel: 'chromium',
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+  });
+  t.after(async () => { s.p.kill(); app.close(); await ctx.close(); });
+  let [sw] = ctx.serviceWorkers();
+  if (!sw) sw = await ctx.waitForEvent('serviceworker');
+
+  const other = await ctx.newPage();
+  await other.goto(appUrl + 'other');
+  const launcher = await ctx.newPage();
+  await launcher.goto(s.url);
+  await launcher.waitForSelector('#side:not([hidden])', { timeout: 10000 });
+  await launcher.click('#side');
+  await launcher.waitForURL(appUrl, { timeout: 10000 });
+
+  const opts = await sw.evaluate(async () => {
+    const tabs = await chrome.tabs.query({});
+    return Promise.all(tabs.map(async (tab) => ({ url: tab.url, ...(await chrome.sidePanel.getOptions({ tabId: tab.id })) })));
+  });
+  const mine = opts.filter((o) => o.enabled);
+  assert.equal(mine.length, 1, 'only one tab has the panel: ' + JSON.stringify(opts));
+  assert.equal(mine[0].url, appUrl, 'the panel stays with the tab that became the app');
+  assert.match(mine[0].path, new RegExp(`sidepanel\\.html\\?tab=\\d+&port=${new URL(s.url).port}$`));
+  assert.equal((await sw.evaluate(() => chrome.sidePanel.getOptions({}))).enabled, false, 'no panel for the whole browser');
+
+  // The panel is open and shows this run without scanning ports: the launcher told it the port.
+  const cdp = await ctx.newCDPSession(launcher);
+  let targets = [];
+  for (let i = 0; i < 100; i++) {
+    targets = (await cdp.send('Target.getTargets')).targetInfos.map((x) => x.url);
+    if (targets.some((u) => u.endsWith(new URL(s.url).port + '/panel?host=ext'))) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  assert.ok(targets.some((u) => /sidepanel\.html\?tab=/.test(u)), 'the side panel opened: ' + targets);
+  assert.ok(targets.some((u) => u === s.url + 'panel?host=ext'), 'it frames this run: ' + targets);
 });
 
 test('extension side panel: finds the run, attaches a tab screenshot, finish returns to waiting', { skip }, async (t) => {
