@@ -131,7 +131,7 @@ test('extension: the launcher puts the panel on its own tab only, and the tab be
   assert.equal(mine[0].url, appUrl, 'the panel stays with the tab that became the app');
   assert.match(mine[0].path, new RegExp(`sidepanel\\.html\\?tab=\\d+&port=${new URL(s.url).port}$`));
   assert.equal((await sw.evaluate(() => chrome.sidePanel.getOptions({}))).enabled, false, 'no panel for the whole browser');
-  // The check's tab sits in its own orange «bugless» tab group; the other tab is not grouped.
+  // The check's tab sits in its own grey «bugless» tab group; the other tab is not grouped.
   let groups = [];
   for (let i = 0; i < 50; i++) {
     groups = await sw.evaluate(async () => Promise.all((await chrome.tabs.query({})).map(async (tab) =>
@@ -143,7 +143,7 @@ test('extension: the launcher puts the panel on its own tab only, and the tab be
   assert.equal(grouped.length, 1, JSON.stringify(groups));
   assert.equal(grouped[0].url, appUrl);
   assert.match(grouped[0].group.title, /^bugless · Вход/);
-  assert.equal(grouped[0].group.color, 'orange');
+  assert.equal(grouped[0].group.color, 'grey');
 
   // The panel is open and shows this run without scanning ports: the launcher told it the port.
   const cdp = await ctx.newCDPSession(launcher);
@@ -190,6 +190,10 @@ test('extension side panel: finds the run, attaches a tab screenshot, finish ret
   await frame.click('#step-s1-1 [data-s=issue]');
   await frame.click('#step-s1-1 .attach button:has-text("Скрин")');
   await frame.waitForSelector('#step-s1-1 .thumb', { timeout: 10000 });
+  // The general notes take a tab screenshot too, and say it was attached.
+  await frame.click('.general .attach button:has-text("Скрин")');
+  await frame.waitForSelector('.general .thumb', { timeout: 10000 });
+  await frame.waitForFunction(() => /общим замечаниям/.test(document.getElementById('toast').textContent));
 
   await finish(frame, s);
   await sp.waitForSelector('#wait:not([hidden])', { timeout: 15000 });

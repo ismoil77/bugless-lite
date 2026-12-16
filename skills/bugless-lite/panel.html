@@ -65,20 +65,26 @@ details.prepared summary { cursor: pointer; padding: 8px 10px; font-weight: 600;
 
 .scenario h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: none; }
 .steps { display: grid; gap: 8px; }
-.step { container-type: inline-size; border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: var(--r); padding: 10px; display: grid; gap: 8px; background: var(--bg); scroll-margin: 110px 0 12px; }
-.step.active { box-shadow: 0 0 0 1.5px var(--focus); }
-.step { box-shadow: 0 1px 2px rgb(20 26 33 / .04); }
-.step[data-status="pass"] { border-left-color: var(--pass); }
-.step[data-status="issue"] { border-left-color: var(--issue); }
-.step[data-status="fail"] { border-left-color: var(--fail); }
-.step[data-status="skip"] { border-left-color: var(--skip); }
+/* A card with an even 1px border; the status is a short rounded bar inside the left edge, not a coloured frame. */
+.step { --c: transparent; position: relative; container-type: inline-size; border: 1px solid var(--border); border-radius: var(--r); padding: 10px 10px 10px 12px; display: grid; gap: 8px; background: var(--bg); box-shadow: 0 1px 2px rgb(20 26 33 / .04); scroll-margin: 110px 0 12px; }
+.step::before { content: ""; position: absolute; left: 4px; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: var(--c); }
+.step.active { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.step[data-status="pass"] { --c: var(--pass); }
+.step[data-status="issue"] { --c: var(--issue); }
+.step[data-status="fail"] { --c: var(--fail); }
+.step[data-status="skip"] { --c: var(--skip); }
 .step { grid-template-columns: minmax(0, 1fr); }
-.body { display: grid; gap: 8px; min-width: 0; }
+.body { display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 8px; min-width: 0; }
+.body .do { display: contents; }
+.body .num { grid-column: 1; padding-top: 1px; }
+.body .text, .body .expect { grid-column: 2; }
+.open-icon { grid-column: 1; grid-row: 2; justify-self: start; display: grid; place-items: center; width: 28px; height: 28px; padding: 0; margin-left: -6px; border: 1px solid transparent; border-radius: 6px; background: none; color: var(--muted); }
+.open-icon:hover { background: var(--surface); border-color: var(--border); color: var(--text); }
 .step[data-status="pass"]:not(.active) .body { opacity: .62; }
 .do { display: flex; gap: 8px; align-items: baseline; }
 .num { flex: none; min-width: 28px; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .do .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.expect { margin-left: 36px; padding: 6px 8px; border-radius: 6px; background: var(--surface); overflow-wrap: anywhere; }
+.expect { padding: 6px 8px; border-radius: 6px; background: var(--surface); overflow-wrap: anywhere; }
 .expect .label, .prev .label { display: block; font-size: 11px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
 .expect ul { margin: 2px 0; padding-left: 18px; }
 .extras { margin-left: 36px; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -87,7 +93,7 @@ details.prepared summary { cursor: pointer; padding: 8px 10px; font-weight: 600;
 pre.req { margin: 0 0 0 36px; padding: 6px 8px; border-radius: 6px; background: var(--surface); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
 code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 3px; border-radius: 4px; background: var(--surface); border: 1px solid var(--border); cursor: copy; overflow-wrap: anywhere; }
 .expect code { background: var(--bg); }
-.name-wrap { white-space: nowrap; }
+.name-wrap { white-space: nowrap; } .name-wrap.long { white-space: normal; }
 .name-chip { cursor: copy; border-radius: 3px; text-decoration: underline dotted; text-decoration-color: var(--muted); text-underline-offset: 3px; }
 .name-chip:hover { background: var(--surface); text-decoration-color: currentColor; }
 .expect .name-chip:hover { background: var(--bg); }
@@ -102,7 +108,7 @@ code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0
 .statuses button[aria-pressed="true"] { background: var(--c); color: #fff; }
 .statuses button[aria-pressed="true"]:is([data-s="pass"], [data-s="issue"]) { color: #15191d; }
 .statuses button[aria-pressed="true"] .dot { background: currentColor; opacity: .75; }
-@container (max-width: 330px) { .statuses { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@container (max-width: 380px) { .statuses { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 
 .note { display: grid; gap: 6px; }
 .note[hidden] { display: none; }
@@ -140,7 +146,7 @@ dialog .counts { margin-bottom: 10px; color: var(--muted); }
 .done { min-height: 100vh; display: grid; place-content: center; gap: 8px; text-align: center; padding: 24px; }
 .done h1 { margin: 0; font-size: 18px; }
 .done p { margin: 0; color: var(--muted); }
-@container (max-width: 300px) { .expect, .extras, .prev, pre.req { margin-left: 0; } }
+@container (max-width: 300px) { .extras, .prev, pre.req { margin-left: 0; } }
 </style>
 </head>
 <body>
@@ -248,7 +254,9 @@ function rich(text) {
       prev.textContent = prev.textContent.slice(0, -1);
       next.textContent = next.textContent.slice(1);
       out.pop();
-      out.push(...(prev.textContent ? [prev] : []), el('span', { class: 'name-wrap' }, open, node, close));
+      // A long name may wrap inside; word joiners still keep each quote on the line of its word.
+      const long = node.textContent.length > 16;
+      out.push(...(prev.textContent ? [prev] : []), el('span', { class: long ? 'name-wrap long' : 'name-wrap' }, long ? open + '\u2060' : open, node, long ? '\u2060' + close : close));
       return out;
     }
     out.push(node);
@@ -368,7 +376,7 @@ async function captureTab(id) {
     const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), (ch) => ch.charCodeAt(0)); // the page may not fetch data: URLs
     const blob = new Blob([bytes], { type: 'image/png' });
     await upload(id, new File([blob], 'screen.png', { type: 'image/png' }));
-    showNote(id);
+    if (id !== GENERAL) showNote(id); // the general notes have no hidden note box
   } catch (e) {
     toast('Скрин не снялся: ' + e.message);
   }
@@ -471,6 +479,8 @@ function stepCard(sc, st, si, ti) {
   const card = el('article', { class: 'step', id: 'step-' + st.id, tabindex: '-1', onclick: () => setActive(st.id), onfocusin: () => setActive(st.id) },
     el('div', { class: 'body' },
       el('div', { class: 'do' }, el('span', { class: 'num' }, index), el('div', { class: 'text' }, ...rich(st.do))),
+      // «Открыть страницу» is an icon in the empty column under the step number.
+      st.url && el('button', { type: 'button', class: 'open-icon', title: 'Открыть страницу: ' + st.url, 'aria-label': 'Открыть страницу', onclick: () => openApp(st.url) }, icon('external')),
       st.expect && el('div', { class: 'expect' }, el('span', { class: 'label' }, 'Ожидается'), ...richLines(st.expect))),
     prev && el('div', { class: 'prev' },
       el('div', {}, el('span', { class: 'label' }, 'Было: ' + (STATUS_TEXT[prev.status] || 'не отмечен')), ...rich(prev.comment || ''),
@@ -478,9 +488,7 @@ function stepCard(sc, st, si, ti) {
       prev.fix && el('div', {}, el('span', { class: 'label' }, 'Что исправлено'), ...rich(prev.fix))),
     (st.images || []).length ? el('div', { class: 'extras thumbs' }, ...st.images.map((m) => thumb('files/' + m))) : null,
     reqOut,
-    (st.url || req) && el('div', { class: 'extras' },
-      st.url && el('button', { type: 'button', class: 'btn small', title: st.url, onclick: () => openApp(st.url) }, icon('external'), 'Открыть страницу'),
-      req && el('button', { type: 'button', class: 'btn small', onclick: () => runRequest(st, reqOut) }, icon('play'), 'Выполнить запрос')),
+    req && el('div', { class: 'extras' }, el('button', { type: 'button', class: 'btn small', onclick: () => runRequest(st, reqOut) }, icon('play'), 'Выполнить запрос')),
     el('div', { class: 'statuses', role: 'group', 'aria-label': 'Результат шага ' + index }, ...buttons),
     more, note);
   els[st.id] = { card, index, note, text, thumbs, buttons, more };
