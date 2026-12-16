@@ -1,0 +1,23 @@
+name: Баг
+description: Что-то пошло не так в прогоне, на странице или в результатах
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: Что случилось
+      description: Что вы сделали, что ожидали и что получили. Скриншоты помогают.
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: Окружение
+      description: ОС, браузер, версия Node.js (`node -v`), версия Claude Code (`claude --version`)
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Версия bugless-lite
+      description: Из `claude plugin list`
