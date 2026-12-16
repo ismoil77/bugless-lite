@@ -82,8 +82,12 @@ test('a foreign Host is refused (DNS rebinding)', async (t) => {
   const s = await start(runDir());
   t.after(() => s.p.kill());
   const port = new URL(s.url).port;
-  const r = await new Promise((resolve) => {
-    require('node:http').get({ host: '127.0.0.1', port, path: '/steps.json', headers: { host: 'evil.test' } }, resolve);
+  // Read the whole answer before the server stops, or Windows resets the open socket.
+  const status = await new Promise((resolve, reject) => {
+    require('node:http').get({ host: '127.0.0.1', port, path: '/steps.json', headers: { host: 'evil.test' }, agent: false }, (r) => {
+      r.resume();
+      r.on('end', () => resolve(r.statusCode));
+    }).on('error', reject);
   });
-  assert.equal(r.statusCode, 403);
+  assert.equal(status, 403);
 });

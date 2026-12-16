@@ -1,5 +1,7 @@
 # bugless-lite
 
+[![CI](https://github.com/ismoil77/bugless-lite/actions/workflows/ci.yml/badge.svg)](https://github.com/ismoil77/bugless-lite/actions/workflows/ci.yml) [![CodeQL](https://github.com/ismoil77/bugless-lite/actions/workflows/codeql.yml/badge.svg)](https://github.com/ismoil77/bugless-lite/actions/workflows/codeql.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+
 Простая версия [bugless](https://github.com/ismoil77/bugless): только список шагов, без чатов, курсоров и прочих фич. Claude пишет точные шаги проверки фичи, которую только что сделал, а ты проходишь их прямо рядом с приложением и отмечаешь: «Работает», «Замечания», «Не работает», «Пропуск». По «Завершить» итог возвращается в сессию Claude Code.
 
 Без API-ключей и без npm-пакетов: нужен только Node.js.
@@ -25,6 +27,8 @@ claude plugin install bugless-lite@bugless-lite
 1. Открыть `chrome://extensions` и включить «Режим разработчика».
 2. «Загрузить распакованное» и выбрать папку `extension/` из этого репозитория.
 3. Закрепить значок bugless-lite на панели.
+
+Готовый архив расширения есть в [релизах](https://github.com/ismoil77/bugless-lite/releases): распаковать и выбрать эту папку.
 
 Когда Claude запускает проверку, открывается вкладка с кнопкой «Открыть в боковой панели»: одно нажатие, и список справа, а вкладка становится приложением. Значок на панели тоже открывает боковую панель, она сама находит запущенную проверку. После изменений в папке `extension/` нажать «Обновить» у расширения в `chrome://extensions`.
 
@@ -73,3 +77,12 @@ docs/choice.md         почему так: окно и боковая пане�
 ```
 
 Папка проекта та же, что у bugless (`.bugless/`), так что контекст, правила и шаблоны проекта подходят обоим.
+
+## Разработка
+
+```sh
+node scripts/check.js               # синтаксис, JSON, манифесты
+node --test "skills/**/*.test.js"   # все тесты (браузерные нужны Playwright)
+```
+
+CI в GitHub Actions: проверки и все тесты на Linux, macOS и Windows (Node 22, 24, 26), браузерные тесты окна и боковой панели в Chromium, CodeQL. Тег `vX.Y.Z` публикует релиз с архивами плагина и расширения. Подробнее в [CONTRIBUTING.md](CONTRIBUTING.md), уязвимости: [SECURITY.md](SECURITY.md).
