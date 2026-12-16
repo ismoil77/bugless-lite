@@ -24,7 +24,7 @@ button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 svg.i { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
-header { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bottom: 1px solid var(--border); padding: 10px 12px; display: grid; gap: 8px; }
+header { position: sticky; top: 0; z-index: 2; background: color-mix(in srgb, var(--bg) 92%, transparent); backdrop-filter: blur(8px); border-bottom: 1px solid var(--border); padding: 10px max(12px, calc((100% - 720px) / 2)); display: grid; gap: 8px; }
 .top { display: flex; align-items: center; gap: 8px; min-width: 0; }
 .top h1 { flex: 1; min-width: 0; margin: 0; font-size: 15px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .progress { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--muted); }
@@ -39,8 +39,8 @@ header { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bot
 .btn.small { height: 26px; padding: 0 8px; font-size: 12px; }
 .btn[hidden] { display: none; }
 
-main { padding: 12px; display: grid; gap: 16px; }
-.banner { margin: 8px 12px 0; padding: 8px 10px; border-radius: var(--r); background: var(--fail-bg); color: var(--fail); font-size: 13px; }
+main { padding: 12px; display: grid; gap: 18px; max-width: 744px; margin: 0 auto; }
+.banner { margin: 8px auto 0; max-width: 720px; width: calc(100% - 24px); padding: 8px 10px; border-radius: var(--r); background: var(--fail-bg); color: var(--fail); font-size: 13px; }
 .banner[hidden] { display: none; }
 
 details.prepared { border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); }
@@ -55,22 +55,25 @@ details.prepared summary { cursor: pointer; padding: 8px 10px; font-weight: 600;
 
 .scenario h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: none; }
 .steps { display: grid; gap: 8px; }
-.step { border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: var(--r); padding: 10px; display: grid; gap: 8px; background: var(--bg); scroll-margin: 110px 0 12px; }
-.step.active { box-shadow: 0 0 0 2px var(--focus); }
+.step { container-type: inline-size; border: 1px solid var(--border); border-left: 3px solid var(--border); border-radius: 10px; padding: 12px; display: grid; gap: 10px; background: var(--bg); scroll-margin: 110px 0 12px; transition: box-shadow .15s, border-color .15s; }
+.step:hover { border-color: color-mix(in srgb, var(--border) 50%, var(--muted)); }
+.step.active { border-color: var(--focus); box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 18%, transparent); }
 .step[data-status="pass"] { border-left-color: var(--pass); }
 .step[data-status="issue"] { border-left-color: var(--issue); }
 .step[data-status="fail"] { border-left-color: var(--fail); }
 .step[data-status="skip"] { border-left-color: var(--skip); }
+.step { grid-template-columns: minmax(0, 1fr); }
+.body { display: grid; gap: 8px; min-width: 0; }
 .step[data-status="pass"]:not(.active) .body { opacity: .62; }
 .do { display: flex; gap: 8px; align-items: baseline; }
 .num { flex: none; min-width: 28px; font-size: 12px; font-weight: 600; color: var(--muted); font-variant-numeric: tabular-nums; }
 .do .text { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-.expect { margin-left: 36px; padding: 6px 8px; border-radius: 6px; background: var(--surface); overflow-wrap: anywhere; }
+.expect { margin-left: 36px; padding: 6px 10px; border-radius: 8px; background: var(--surface); overflow-wrap: anywhere; }
 .expect .label, .prev .label { display: block; font-size: 11px; font-weight: 600; color: var(--muted); margin-bottom: 2px; }
 .expect ul { margin: 2px 0; padding-left: 18px; }
 .extras { margin-left: 36px; display: flex; flex-wrap: wrap; gap: 6px; }
 .prev { margin-left: 36px; display: grid; gap: 6px; font-size: 13px; }
-.prev > div { padding: 6px 8px; border-radius: 6px; background: var(--surface); overflow-wrap: anywhere; }
+.prev > div { padding: 6px 10px; border-radius: 8px; background: var(--surface); overflow-wrap: anywhere; }
 pre.req { margin: 0 0 0 36px; padding: 6px 8px; border-radius: 6px; background: var(--surface); font-size: 12px; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; }
 code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0 3px; border-radius: 4px; background: var(--surface); border: 1px solid var(--border); cursor: copy; overflow-wrap: anywhere; }
 .expect code { background: var(--bg); }
@@ -79,10 +82,20 @@ code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0
 .name-chip:hover { background: var(--surface); text-decoration-color: currentColor; }
 .expect .name-chip:hover { background: var(--bg); }
 
-.statuses { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; }
-.statuses button { height: 30px; padding: 0 4px; border-radius: 6px; border: 1px solid var(--border); background: var(--bg); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.statuses { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; }
+.statuses button { display: flex; align-items: center; justify-content: center; gap: 6px; height: 34px; padding: 0 6px; border-radius: 8px; border: 1px solid var(--border); background: var(--bg); font-size: 12.5px; white-space: nowrap; min-width: 0; transition: background .12s, border-color .12s, color .12s; }
+.statuses button span { overflow: hidden; text-overflow: ellipsis; }
 .statuses button:hover { background: var(--surface); }
-@media (max-width: 400px) { .statuses { grid-template-columns: repeat(2, 1fr); } }
+.statuses button[data-s="pass"] svg { color: var(--pass); } .statuses button[data-s="issue"] svg { color: var(--issue); }
+.statuses button[data-s="fail"] svg { color: var(--fail); } .statuses button[data-s="skip"] svg { color: var(--skip); }
+@container (max-width: 440px) {
+  .statuses { gap: 4px; }
+  .statuses button { flex-direction: column; gap: 2px; height: 48px; font-size: 11.5px; padding: 0 2px; }
+}
+@container (max-width: 250px) {
+  .statuses button { height: 36px; }
+  .statuses button span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+}
 .statuses button[aria-pressed="true"][data-s="pass"] { background: var(--pass-bg); border-color: var(--pass); color: var(--pass); }
 .statuses button[aria-pressed="true"][data-s="issue"] { background: var(--issue-bg); border-color: var(--issue); color: var(--issue); }
 .statuses button[aria-pressed="true"][data-s="fail"] { background: var(--fail-bg); border-color: var(--fail); color: var(--fail); }
@@ -99,7 +112,9 @@ textarea { width: 100%; min-height: 56px; resize: vertical; padding: 6px 8px; bo
 .thumb .file { display: grid; place-items: center; height: 100%; font-size: 11px; color: var(--muted); padding: 2px; text-align: center; overflow-wrap: anywhere; }
 .thumb button { position: absolute; top: 2px; right: 2px; width: 18px; height: 18px; padding: 0; border-radius: 50%; border: 0; background: #000a; color: #fff; display: grid; place-items: center; }
 .thumb button svg.i { width: 12px; height: 12px; }
-.link { border: 0; background: none; padding: 0; color: var(--muted); font-size: 12px; text-decoration: underline; justify-self: start; }
+.link { display: inline-flex; align-items: center; gap: 6px; border: 0; border-radius: 6px; background: none; padding: 3px 6px; margin-left: -6px; color: var(--muted); font-size: 12.5px; justify-self: start; }
+.link:hover { background: var(--surface); color: var(--text); }
+.link svg.i { width: 14px; height: 14px; }
 
 .general { border: 1px dashed var(--border); border-radius: var(--r); padding: 10px; display: grid; gap: 8px; }
 .general h2 { margin: 0; font-size: 13px; font-weight: 600; }
@@ -123,17 +138,21 @@ dialog .counts { margin-bottom: 10px; color: var(--muted); }
 .done { min-height: 100vh; display: grid; place-content: center; gap: 8px; text-align: center; padding: 24px; }
 .done h1 { margin: 0; font-size: 18px; }
 .done p { margin: 0; color: var(--muted); }
+@container (max-width: 300px) { .expect, .extras, .prev, pre.req { margin-left: 0; } }
 </style>
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <!-- Lucide icons (ISC license): check, x, external-link, camera, upload, play -->
+  <!-- Lucide icons (ISC license): check, x, external-link, camera, upload, play, triangle-alert, skip-forward, message-square -->
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
   <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
   <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 3 20 12 6 21Z"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-skip" viewBox="0 0 24 24"><path d="M21 4v16"/><path d="M6.03 4.88A1.25 1.25 0 0 0 4 5.86v12.28a1.25 1.25 0 0 0 2.03.98l7.7-6.14a1.25 1.25 0 0 0 0-1.96z"/></symbol>
+  <symbol id="i-comment" viewBox="0 0 24 24"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></symbol>
 </svg>
 <header>
   <div class="top"><h1 id="title">Загрузка…</h1><button class="btn primary" id="finish" hidden>Завершить</button></div>
@@ -150,7 +169,7 @@ dialog .counts { margin-bottom: 10px; color: var(--muted); }
 // otherwise a narrow window whose opener is the app's tab.
 const HOST_EXT = new URLSearchParams(location.search).get('host') === 'ext';
 const GENERAL = '_general';
-const STATUSES = [['pass', 'Работает', '1'], ['issue', 'Замечания', '2'], ['fail', 'Не работает', '3'], ['skip', 'Пропуск', 's']];
+const STATUSES = [['pass', 'Работает', '1', 'check'], ['issue', 'Замечания', '2', 'alert'], ['fail', 'Не работает', '3', 'x'], ['skip', 'Пропуск', 's', 'skip']];
 const STATUS_TEXT = { pass: 'работает', issue: 'с замечаниями', fail: 'не работает', skip: 'пропущен' };
 
 let run = null;      // { name, title } from /run
@@ -444,9 +463,9 @@ function stepCard(sc, st, si, ti) {
     oninput: () => { stepOf(st.id).comment = text.value; changed(); } });
   const thumbs = el('div', { class: 'thumbs' });
   const note = el('div', { class: 'note', hidden: true }, text, attachRow(st.id), thumbs);
-  const more = el('button', { type: 'button', class: 'link', onclick: () => { showNote(st.id); text.focus(); } }, 'Комментарий или файл');
-  const buttons = STATUSES.map(([s, label, key]) => el('button', { type: 'button', 'data-s': s, title: `${label} (клавиша ${key})`, 'aria-pressed': 'false',
-    onclick: () => { setActive(st.id); setStatus(st.id, s); } }, label));
+  const more = el('button', { type: 'button', class: 'link', onclick: () => { showNote(st.id); text.focus(); } }, icon('comment'), 'Комментарий или файл');
+  const buttons = STATUSES.map(([s, label, key, ic]) => el('button', { type: 'button', 'data-s': s, title: `${label} (клавиша ${key})`, 'aria-label': label, 'aria-pressed': 'false',
+    onclick: () => { setActive(st.id); setStatus(st.id, s); } }, icon(ic), el('span', {}, label)));
   const req = st.request;
   const reqOut = req && el('pre', { class: 'req' }, `${(req.method || 'GET').toUpperCase()} ${req.url}` + (req.body !== undefined ? '\n' + (typeof req.body === 'string' ? req.body : JSON.stringify(req.body, null, 2)) : ''));
   const prev = st.previous;
