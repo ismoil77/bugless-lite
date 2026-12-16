@@ -15,7 +15,7 @@ function openOn(tab, port) {
   return chrome.sidePanel.open({ tabId: tab.id });
 }
 
-// Like Claude in Chrome keeps its tabs in its own group: the check's tab goes into an orange «bugless» group.
+// Like Claude in Chrome keeps its tabs in its own group: the check's tab goes into a grey «bugless» group.
 const GROUP = 'bugless';
 async function groupTab(tabId, title) {
   try {
@@ -24,10 +24,10 @@ async function groupTab(tabId, title) {
     if (tab.groupId !== chrome.tabGroups.TAB_GROUP_ID_NONE) {
       const g = await chrome.tabGroups.get(tab.groupId);
       if (!g.title || !g.title.startsWith(GROUP)) return; // the person's own group: leave it alone
-      return void chrome.tabGroups.update(g.id, { title: name, color: 'orange' });
+      return void chrome.tabGroups.update(g.id, { title: name, color: 'grey' });
     }
     const groupId = await chrome.tabs.group({ tabIds: [tabId], createProperties: { windowId: tab.windowId } });
-    await chrome.tabGroups.update(groupId, { title: name, color: 'orange' });
+    await chrome.tabGroups.update(groupId, { title: name, color: 'grey' });
   } catch {}
 }
 async function ungroupTab(tabId) {
