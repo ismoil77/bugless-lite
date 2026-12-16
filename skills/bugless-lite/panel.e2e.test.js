@@ -131,6 +131,19 @@ test('extension: the launcher puts the panel on its own tab only, and the tab be
   assert.equal(mine[0].url, appUrl, 'the panel stays with the tab that became the app');
   assert.match(mine[0].path, new RegExp(`sidepanel\\.html\\?tab=\\d+&port=${new URL(s.url).port}$`));
   assert.equal((await sw.evaluate(() => chrome.sidePanel.getOptions({}))).enabled, false, 'no panel for the whole browser');
+  // The check's tab sits in its own orange «bugless» tab group; the other tab is not grouped.
+  let groups = [];
+  for (let i = 0; i < 50; i++) {
+    groups = await sw.evaluate(async () => Promise.all((await chrome.tabs.query({})).map(async (tab) =>
+      ({ url: tab.url, group: tab.groupId === -1 ? null : await chrome.tabGroups.get(tab.groupId) }))));
+    if (groups.some((g) => g.group)) break;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  const grouped = groups.filter((g) => g.group);
+  assert.equal(grouped.length, 1, JSON.stringify(groups));
+  assert.equal(grouped[0].url, appUrl);
+  assert.match(grouped[0].group.title, /^bugless · Вход/);
+  assert.equal(grouped[0].group.color, 'orange');
 
   // The panel is open and shows this run without scanning ports: the launcher told it the port.
   const cdp = await ctx.newCDPSession(launcher);

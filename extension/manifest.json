@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "bugless-lite",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Список шагов ручной проверки из Claude Code в боковой панели, рядом с приложением.",
   "minimum_chrome_version": "116",
   "action": {
@@ -12,7 +12,8 @@
   },
   "permissions": [
     "sidePanel",
-    "tabs"
+    "tabs",
+    "tabGroups"
   ],
   "host_permissions": [
     "<all_urls>"
