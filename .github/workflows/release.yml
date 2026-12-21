@@ -23,7 +23,7 @@ jobs:
         run: |
           mkdir dist
           git archive --format=zip --prefix="${GITHUB_REPOSITORY#*/}/" -o "dist/${GITHUB_REPOSITORY#*/}-$GITHUB_REF_NAME.zip" HEAD
-          if [ -d extension ]; then (cd extension && zip -r "../dist/${GITHUB_REPOSITORY#*/}-extension-$GITHUB_REF_NAME.zip" .); fi
+          node scripts/pack-extension.js "dist/${GITHUB_REPOSITORY#*/}-extension-$GITHUB_REF_NAME.zip"
       - name: Publish the release
         env:
           GH_TOKEN: ${{ github.token }}

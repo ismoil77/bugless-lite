@@ -15,20 +15,33 @@
 
 ## Установка
 
-Плагин для Claude Code:
+Нужен [Node.js](https://nodejs.org) (любой LTS) и Claude Code.
+
+**1. Плагин.** Одна строка в терминале:
 
 ```sh
-claude plugin marketplace add ismoil77/bugless-lite
-claude plugin install bugless-lite@bugless-lite
+claude plugin marketplace add ismoil77/bugless-lite && claude plugin install bugless-lite@bugless-lite
 ```
 
-Расширение (по желанию), в Chrome, Chromium или Edge:
+Или прямо в Claude Code, по очереди:
 
-1. Открыть `chrome://extensions` и включить «Режим разработчика».
-2. «Загрузить распакованное» и выбрать папку `extension/` из этого репозитория.
-3. Закрепить значок bugless-lite на панели.
+```
+/plugin marketplace add ismoil77/bugless-lite
+/plugin install bugless-lite@bugless-lite
+```
 
-Готовый архив расширения есть в [релизах](https://github.com/ismoil77/bugless-lite/releases): распаковать и выбрать эту папку.
+Потом перезапустить Claude Code и в папке своего проекта написать `/bugless-lite`. Обновить позже: `claude plugin marketplace update bugless-lite && claude plugin update bugless-lite@bugless-lite`. Из этого же источника ставится и полный bugless: `claude plugin install bugless@bugless-lite`.
+
+**2. Расширение Chrome (по желанию)**, в Chrome, Chromium или Edge:
+
+1. Скачать архив `bugless-lite-extension-*.zip` из [последнего релиза](https://github.com/ismoil77/bugless-lite/releases/latest) и распаковать в любую папку. (Или зелёная кнопка «Code» → «Download ZIP» на этой странице, там папка `extension/`.)
+2. Открыть `chrome://extensions`, включить «Режим разработчика» справа сверху.
+3. «Загрузить распакованное» → выбрать распакованную папку.
+4. Закрепить значок bugless-lite на панели (кнопка-пазл → булавка).
+
+Без расширения всё тоже работает: список открывается узким окном рядом с приложением.
+
+Для магазина Chrome всё собрано в [`store/`](store/README.md): архив, тексты, картинки и [политика конфиденциальности](PRIVACY.md).
 
 Когда Claude запускает проверку, открывается вкладка с кнопкой «Открыть в боковой панели»: одно нажатие, и список справа, а вкладка становится приложением. Значок на панели тоже открывает боковую панель на текущей вкладке, она сама находит запущенную проверку. Вкладка проверки попадает в свою серую группу вкладок «bugless», как у Claude в Chrome. Панель живёт только на своей вкладке: на других вкладках и сайтах её нет, а после «Завершить» её закрывает кнопка «Закрыть панель». На чужих страницах расширение ничего не запускает; доступ ко всем сайтам нужен только кнопке «Скрин вкладки». После изменений в папке `extension/` нажать «Обновить» у расширения в `chrome://extensions`.
 
