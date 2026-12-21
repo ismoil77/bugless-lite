@@ -13,6 +13,16 @@ Arguments: `$ARGUMENTS`
 
 The first word picks the mode: `resume` → [Resume](#resume), `collect` → [Collect](#collect), `recheck` (or `again`) → [Recheck](#recheck), `quick` → [New run](#new-run) with at most 7 steps (main paths only, the worst edge case), `api` → [New run](#new-run) where every step it can is an [API step](#api-steps), anything else → [New run](#new-run), where the whole text (if any) narrows what to test.
 
+## Keep the context small (hard rule)
+
+Pictures and old runs burn the user's limits. Screenshots and videos stay a feature of the page: people attach and see them there. They never come into this chat, so a finished run leaves nothing heavy behind and the next run needs no new chat. Whatever any other line here says:
+
+- Never open images (png, jpg, gif, webp), videos (webm, mp4), archives or large html with Read, from a run's `media/` or `files/`, `.bugless/references/` or anywhere else, unless the user, in this chat, asks for that specific file ("look at the screenshot on 2.3"). Then open only that file. Work from the reviewer's comment and give the file path instead.
+- Work with one run only: the one named or picked below. Find it by folder names (`ls .bugless/threads/`), newest first, and read the `results.json` of a candidate only until one fits; never read every run's `results.json` or `steps.json`, and never search through all of `.bugless/threads/`.
+- Read text only: `steps.json` and `results.json` of that run, `api/*.json` when a step needs it. Large text file: read the part you need.
+- Take no screenshots to verify your own work.
+- A helper you start gets this rule in its prompt too.
+
 ## Where things live
 
 Plugin (shared by every project), next to this file:
@@ -99,11 +109,11 @@ Statuses: `pass` works, `issue` works with issues, `fail` broken, `skip` skipped
 
 ## Summary
 
-Follow `rules/summary.md`. Read `steps.json` and `results.json` of the run, and API answers in `api/`. Open every image attached to `fail` and `issue` steps and to the general notes with the Read tool; for videos, give the path and do not open them. Then reply with:
+Follow `rules/summary.md`. Read `steps.json` and `results.json` of the run, and API answers in `api/`. Do not open the images or videos attached to steps or to the general notes: give their paths next to the comment. Open one only if the user asks for that file. Then reply with:
 
 1. One line of totals: works, with issues, broken, skipped, not checked.
-   Then the general notes (`steps._general`), quoted short, with what their screenshots show; each point in them is handled like a step with issues.
-2. Each broken step, then each step with issues: its number (scenario.step, as on the page) and action, the user's comment, what the screenshots show, and the likely cause in the code (`file:line`) when you can find it.
+   Then the general notes (`steps._general`), quoted short, with the paths of their screenshots; each point in them is handled like a step with issues.
+2. Each broken step, then each step with issues: its number (scenario.step, as on the page) and action, the user's comment, the paths of its screenshots, and the likely cause in the code (`file:line`) when you can find it.
 3. Skipped and unchecked steps in one short list, with the user's reasons.
    In a recheck run, first every step that has `previous`, each with a verdict from its old and new status: fixed (now `pass`), better (`fail` → `issue`), not fixed (same status), worse (`issue` → `fail`), not rechecked (`skip` or no status). The items below then cover the steps that are not fixed.
 4. A proposed order of fixes, then ask which ones to fix. Do not change code until the user agrees.

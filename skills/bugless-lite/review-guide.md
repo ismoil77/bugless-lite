@@ -6,6 +6,8 @@ The method is a verification pass in two halves. First you decide, from the inte
 
 Your prompt gives you the run folder, what was built and why, the mode with its step limit, and what is running.
 
+**Keep the context small (hard rule).** Never open images, videos, archives or large html with Read (screenshots in `media/` or `files/`, `.bugless/references/`, anything binary). Read only text: code, rules, templates, one example, and the files of your own run (and, for a recheck, the source run's `steps.json` and `results.json`). Never read other runs in `.bugless/threads/`. Take no screenshots. Copy files with `cp` without opening them.
+
 ## 1. Read
 
 - The rules: `../../rules/steps.md`, `../../rules/always.md`, and the guide the first helper followed, `steps-guide.md` next to this file.
