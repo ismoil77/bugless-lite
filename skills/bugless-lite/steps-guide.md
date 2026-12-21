@@ -4,6 +4,8 @@ You prepare a manual end-to-end check of a feature: test data, files, and the st
 
 Your prompt gives you the run folder, what was built and why, the focus, the language for the steps, and what is already running (addresses, logins, how to reach the data).
 
+**Keep the context small (hard rule).** Never open images, videos, archives or large html with Read (screenshots in `media/` or `files/`, `.bugless/references/`, anything binary). Read only text: code, rules, templates, one example, and the files of your own run (and, for a recheck, the source run's `steps.json` and `results.json`). Never read other runs in `.bugless/threads/`. Take no screenshots. Copy files with `cp` without opening them.
+
 ## 0. Read the rules and what the project already knows
 
 Plugin rules, next to this guide in `../../rules/`: `steps.md` (how steps look), `always.md` (what is always checked), `data.md` (test data), `security.md`. Then the templates your prompt names in `../../templates/`, and one example in `../../examples/` close to your mode (`email-sign-in`; `email-sign-in-again` for a recheck).
@@ -128,7 +130,7 @@ If your prompt names a source run, you are repeating some of its steps after fix
 - Instead of section 1, read the source `steps.json` and `results.json`, and the commits or changes made since then for the fixes.
 - Keep only the steps your prompt lists, with their scenario, `id`, `do`, `expect`, `url`, `request` and `images`. Rewrite a step only where the fix changed the flow it describes. Keep the source order unless it sends the person back and forth; then reorder scenarios, and steps within a scenario, by the walk rules in section 3; a step never moves to another scenario. If a kept step changes something later kept steps depend on and the step that changed it back was not kept, the next kept step's `do` starts by changing it back. Drop scenarios left with no steps. `title` is the source title marked as a recheck, in the steps' language; `summary` says what was fixed since the source run.
 - Prepare the data again: the source's `restore`, and its `cleanup` if the user agreed, were applied after it finished, so settings may be back and records gone. Reuse what is still there; copy the source `files/` your steps still need.
-- For each kept step, copy its media from `<source>/media/` into `<run folder>/files/` and add what was seen before and what was fixed:
+- For each kept step, copy its media from `<source>/media/` into `<run folder>/files/` with `cp` (do not open the files) and add what was seen before and what was fixed:
 
   ```json
   "previous": { "status": "fail", "comment": "500 in the console", "media": ["s2-1-1765464800000-c3d4.webm"],
