@@ -51,7 +51,11 @@ Save the list as `<run folder>/inventory.md` (the page does not show it; the mai
 
 ## 3. What a program checks: `checks.json`
 
-A person's time goes to what only a person can judge. A request with one right answer is checked by a program (`preflight.js`) before the page opens, and it does not count against the step limit. Put there, one check per branch of the handler:
+A person's time goes to what only a person can judge. A request with one right answer is checked by a program (`preflight.js`) before the page opens, and it does not count against the step limit.
+
+**Who writes it.** If your prompt says the other helper writes `checks.json`, do not write, read or wait for it and skip the rest of this section: it is being written while you work, on the data the project's own seed makes. So add records, do not change or delete the ones that are there unless a step cannot do without it, and name each such change in your report. Do not make steps out of requests a page cannot send; an inventory line about one ends with `→ checks`. Otherwise the file is yours.
+
+Put there, one check per branch of the handler:
 
 - requests without signing in and with a wrong or expired token (when the code reads one), with a role that has no right, someone else's id, a missing id;
 - every refusal the server gives that the page itself does not let a person reach (a missing field, a wrong type, a value outside each limit);
@@ -75,7 +79,7 @@ A person's time goes to what only a person can judge. A request with one right a
 - `logins` (optional): a sign-in request; its cookie is sent with every check that names it in `as`, and `token` is the path of a bearer token in its answer. A page the steps open that answers with a redirect or a refusal is opened again with these logins, so give one for each role that has pages of its own, even when no check needs it.
 - Only reads and refusals: a request that succeeds and writes changes the data the steps rely on, and `--check` rejects it. Where the code lets a refusal through that the intent demands, the request would write: make it a step under "Likely bugs" instead.
 - The checks run before the person starts, on the data as you prepared it: nothing that depends on a step, and nothing that uses up an attempt counter, a lock or a one-time code.
-- What is sent and compared: `body` may be an object (sent as JSON) or a text (sent as is, for a broken body), `headers` may be added; redirects are not followed, so `expect` the `302` itself; a check takes only `status`, `contains`, `absent`.
+- What is sent and compared: `body` may be an object (sent as JSON) or a text (sent as is, for a broken body), `headers` may be added; redirects are not followed, so `expect` the `302` itself and in `location` a part of the address it leads to; a check takes only `status`, `location`, `contains`, `absent`. A write that goes to the sign-in page when nobody is signed in is a refusal too: `{ "status": 302, "location": "/login" }`, without `as`.
 - A refusal that must leave the data alone gets a second check right after it: the same record read back, as it was.
 - A parameter with a default or a limit (`page`, `limit`, `sort`, a date): one read that changes two of them at once, where they work together, and one for each kind of value the code treats differently: missing, zero or negative, not a number, above the limit, past the end.
 - An answer that hides something from a role: `absent` names every hidden value and field the prepared data holds, not one of them.
@@ -181,6 +185,8 @@ If your prompt names a source run, you are repeating some of its steps after fix
                 "fix": "Empty fields are checked before sending (`src/LoginForm.tsx:31`)" }
   ```
 
+  A step your prompt lists as touched by a fix passed last time: `"status": "pass"`, and its `fix` says what changed next to it and that it is repeated for that reason ("Repeated because of a fix nearby: the limit is now checked on the server (`src/orders.js:41`)"). Its `do` and `expect` stay as they were unless the fix changed them on purpose.
+
   `status` and `comment` come from the source `results.json`; `media` lists the same files by bare name inside `files/` (drop the `media/` prefix); `fix` is one or two lines from your prompt about what changed for this step, with `file:line`. A source file that is missing: leave it out and say so in your report. The page shows "Before" and "What was fixed" side by side above the status buttons. See `examples/email-sign-in-again/`.
 
 ## 5. Check and report
@@ -191,7 +197,7 @@ Before that, go through `inventory.md` once more: every entry points to a step t
 
 Then reply with no more than 15 lines, in this order (leave out a heading with nothing under it):
 
-- `bugless: ok, N scenarios, M steps, K checks`;
+- `bugless: ok, N scenarios, M steps, K checks` (without the checks if they are not yours);
 - prepared: what you created, one line;
 - restore and cleanup: the items you put into each, or "nothing";
 - Likely bugs: where the code contradicts the intent or breaks, with `file:line` and the step that will show it;

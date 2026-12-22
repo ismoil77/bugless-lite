@@ -51,7 +51,7 @@ claude plugin marketplace add ismoil77/bugless-lite && claude plugin install bug
 |---|---|
 | `/bugless-lite` | Проверка того, что сделано в сессии (`/bugless-lite только форма оплаты` — часть фичи) |
 | `/bugless-lite:quick` | Быстро: до 7 шагов |
-| `/bugless-lite:recheck` | После починки: только сломанные шаги и шаги с замечаниями, у каждого «Было» и «Что исправлено» |
+| `/bugless-lite:recheck` | После починки: сломанные шаги и шаги с замечаниями плюс до 10 работавших, чей код задела починка, у каждого «Было» и «Что исправлено» |
 | `/bugless-lite branch` | Проверить всю ветку, а не только последние правки (`/bugless-lite branch develop` — сравнить с другой веткой) |
 | `/bugless-lite:autotest` | После прогона: превратить проверенные шаги в автотесты на том, что уже есть в проекте |
 | `/bugless-lite:setup` | Один раз на проект: заполнить `.bugless/` (стенд, логины, данные, правила) из репозитория |
@@ -89,7 +89,7 @@ node demo/run.js
 ## Что где лежит
 
 ```
-skills/bugless-lite/   главный скил: SKILL.md, steps-guide.md, review-guide.md, facts.js, preflight.js,
+skills/bugless-lite/   главный скил: SKILL.md, steps-guide.md, review-guide.md, facts.js, preflight.js, touched.js,
                        server.js, panel.html (список), launch.html (запуск окна), тесты
 skills/quick|recheck|autotest|setup/   отдельные скилы
 agents/helper.md        помощник, который пишет и проверяет шаги; начинает только с файловыми инструментами

@@ -2,7 +2,8 @@
 // Checks a run before a person opens it, so nobody spends time on what a program can tell:
 //   1. every page the steps open answers;
 //   2. every check in checks.json (requests with one right answer: refusals, reads) gets that answer.
-// Usage: node preflight.js <run dir> [--allow-host <host>]...
+// Usage: node preflight.js <run dir> [--checks] [--allow-host <host>]...
+// --checks: only checks.json, before steps.json exists; prints the differences and writes nothing.
 // Answers go to checks/<id>.json, the result to checks-result.json, one line about it into `prepared` of steps.json.
 // Exit code 0: all as expected; 1: something differs; 2: the files are wrong or could not be read.
 const fs = require('node:fs');
@@ -59,8 +60,11 @@ function invalid(data, allow = []) {
     const e = c.expect;
     if (!isObject(e) || !Number.isInteger(e.status) || e.status < 100 || e.status > 599) return `check ${c.id}: expect.status must be a status code`;
     for (const k of ['contains', 'absent']) if (e[k] !== undefined && (!Array.isArray(e[k]) || e[k].some((t) => typeof t !== 'string' || !t))) return `check ${c.id}: expect.${k} must be a list of texts`;
+    if (e.location !== undefined && (typeof e.location !== 'string' || !e.location)) return `check ${c.id}: expect.location must be a part of the address the answer redirects to`;
     // A request that is meant to succeed and write would change the data the person's steps rely on.
-    if (!READS.includes(methodOf(c.request)) && e.status < 400) return `check ${c.id}: ${methodOf(c.request)} that succeeds changes the data; make it a step, checks are for reads and refusals`;
+    // Only without a login may a write answer with a redirect: to the sign-in page, which the check has to name.
+    const toSignIn = !c.as && e.status >= 300 && e.status < 400 && /log-?in|sign-?in|auth|sso|session/i.test(e.location || '');
+    if (!READS.includes(methodOf(c.request)) && e.status < 400 && !toSignIn) return `check ${c.id}: ${methodOf(c.request)} that succeeds changes the data; make it a step, checks are for reads and refusals (a redirect to the sign-in page needs expect.location)`;
   }
 }
 
@@ -107,6 +111,7 @@ function forms(text) {
 function compare(expect, got) {
   const diff = []; const body = forms(got.text);
   if (got.status !== expect.status) diff.push(`status ${got.status} instead of ${expect.status}`);
+  if (expect.location) { const to = (got.headers && got.headers.get('location')) || ''; if (!to.includes(expect.location)) diff.push(to ? `redirects to ${to} instead of ${expect.location}` : 'no redirect'); }
   for (const t of expect.contains || []) if (!body.includes(t)) diff.push(`no \`${t}\` in the answer`);
   for (const t of expect.absent || []) if (body.includes(t)) diff.push(`\`${t}\` is in the answer`);
   return diff;
@@ -132,7 +137,7 @@ async function run(data, auth) {
       out.answer = { status: got.status, text: got.text };
       const diff = compare(c.expect, got);
       // The refusal did not come: the write went through, and the steps may now start from other data.
-      if (!READS.includes(methodOf(c.request)) && got.status < 400) { out.wrote = true; diff.push('the request went through and may have changed the data, prepare it again'); }
+      if (!READS.includes(methodOf(c.request)) && got.status < 400 && diff.length) { out.wrote = true; diff.push('the request went through and may have changed the data, prepare it again'); }
       out.ok = !diff.length;
       if (diff.length) out.problem = diff.join('; ');
     } catch (e) { out.problem = why(e); }
@@ -190,11 +195,17 @@ module.exports = { invalid, isLocal, compare, note };
 async function main() {
   const args = process.argv.slice(2); const allow = []; let noHost = false;
   for (let i; (i = args.indexOf('--allow-host')) >= 0;) { const host = args.splice(i, 2)[1]; if (!host || host.startsWith('--')) noHost = true; else allow.push(host.toLowerCase()); }
+  const only = args.includes('--checks'); if (only) args.splice(args.indexOf('--checks'), 1);
   const stop = (msg) => { console.log(`bugless: preflight failed: ${msg}`); process.exitCode = 2; };
-  if (!args[0] || noHost) return stop('usage: node preflight.js <run dir> [--allow-host <host>]');
+  if (!args[0] || noHost) return stop('usage: node preflight.js <run dir> [--checks] [--allow-host <host>]');
   const dir = path.resolve(args[0]); const file = (...p) => path.join(dir, ...p);
   let steps; let data = { checks: [] };
-  try { steps = JSON.parse(fs.readFileSync(file('steps.json'), 'utf8')); } catch (e) { return stop(`steps.json: ${e.message}`); }
+  if (only) {
+    if (!fs.existsSync(file('checks.json'))) return stop('no checks.json');
+    steps = { scenarios: [] };
+  } else {
+    try { steps = JSON.parse(fs.readFileSync(file('steps.json'), 'utf8')); } catch (e) { return stop(`steps.json: ${e.message}`); }
+  }
   if (!isObject(steps) || !Array.isArray(steps.scenarios) || (steps.prepared !== undefined && !Array.isArray(steps.prepared))) return stop('steps.json is not valid; run --check first');
   if (fs.existsSync(file('checks.json'))) {
     try { data = JSON.parse(fs.readFileSync(file('checks.json'), 'utf8')); } catch (e) { return stop(`checks.json: ${e.message}`); }
@@ -203,6 +214,13 @@ async function main() {
   }
   const auth = await signInAll(data);
   const pages = await visit(steps, allow, auth); const checks = await run(data, auth);
+  if (only) {
+    const bad = checks.filter((c) => !c.ok);
+    console.log(`bugless: ${checks.length - bad.length} of ${checks.length} checks as expected`);
+    for (const c of bad) console.log(`bugless: check ${c.id} "${c.title}": ${c.problem}${c.answer ? `; answer: ${c.answer.text.slice(0, 300)}` : ''}`);
+    if (bad.length) process.exitCode = 1;
+    return;
+  }
   // Answers from an earlier try must not be taken for this one's.
   fs.rmSync(file('checks'), { recursive: true, force: true });
   if (checks.length) fs.mkdirSync(file('checks'));

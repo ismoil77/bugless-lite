@@ -683,7 +683,7 @@ function wordingIssues(steps) {
   return out;
 }
 
-module.exports = { lex, fileFacts, collect, render, parseTexts, literalPart, uncoveredTexts, corpusOf, ungroundedQuotes, stringsOf, wordingIssues };
+module.exports = { skipPath, DECLARATION, CODE_EXT, lex, fileFacts, collect, render, parseTexts, literalPart, uncoveredTexts, corpusOf, ungroundedQuotes, stringsOf, wordingIssues };
 
 if (require.main === module) {
   try {
@@ -692,6 +692,8 @@ if (require.main === module) {
     const base = at < 0 ? undefined : args.splice(at, 2)[1];
     const [dir, runDir] = args;
     if (!dir || (at >= 0 && !base)) { console.log('usage: node facts.js <project dir> [run dir] [--base <branch or commit>]'); process.exit(0); }
+    // The code as it is when the run begins: a recheck finds by it which steps a fix touched (touched.js).
+    if (runDir) { try { require('./touched.js').saveState(path.resolve(dir), runDir); } catch {} }
     const res = collect(path.resolve(dir), base);
     if (res.note) { console.log(res.note); process.exit(0); }
     const md = render(res);
