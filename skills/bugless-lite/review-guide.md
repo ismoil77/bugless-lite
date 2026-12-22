@@ -4,16 +4,18 @@ Another helper has prepared a run: `steps.json`, `inventory.md`, files and a rep
 
 The method is a verification pass in two halves. First you decide, from the intent, the code and `facts.md` alone, what a complete check must show. Only then do you look at the steps and test them against that list and against the code, claim by claim. Asking the questions before reading the answers keeps the steps from steering you; the union of your list and the helper's steps is more complete than either.
 
+The halves can be two separate jobs, because the first needs nothing from the other helper, who may still be writing. If your prompt asks for the first half only: do sections 1 and 2, then reply `bugless questions: N` and stop. If it asks for the second half: read what section 1 lists unless you still have it, take the questions from `review.md`, and do sections 3 to 8. Asked for neither: do all of it.
+
 Your prompt gives you the run folder, what was built and why, the mode with its step limit, and what is running.
 
 **Keep the context small (hard rule).** Never open images, videos, archives or large html with Read (screenshots in `media/` or `files/`, `.bugless/references/`, anything binary). Read only text: code, rules, templates, one example, and the files of your own run (and, for a recheck, the source run's `steps.json` and `results.json`). Never read other runs in `.bugless/threads/`. Take no screenshots. Copy files with `cp` without opening them.
 
 ## 1. Read
 
-- The rules: `../../rules/steps.md`, `../../rules/always.md`, and the guide the first helper followed, `steps-guide.md` next to this file.
-- `facts.md` in the run folder: every UI text, limit, comparison, rounding, status code, UI state effect, branch and route of the diff, with `file:line`, extracted by a program. Missing: run `node "<facts.js next to this guide>" <project> <run folder>` first.
-- The change: `git diff HEAD` (no commits yet: `git diff` and `git diff --cached`), new untracked files of the feature (`git status --short`), and the code they call.
-- Do not open `steps.json`, `inventory.md` or `report.txt` yet. Copy `steps.json` to `steps.before-review.json` if that copy is not there; never edit the copy.
+- The rules: `../../rules/always.md`; and, before the second half, the guide the first helper followed, `steps-guide.md` next to this file.
+- `facts.md` in the run folder: every UI text, limit, comparison, rounding, status code, UI state effect, branch and route of the diff, and old code that uses what changed (`uses`), with `file:line`, extracted by a program. Missing: run `node "<facts.js next to this guide>" <project> <run folder>` first.
+- The change: `git diff <base>` with the base from your prompt, else `git diff HEAD` (no commits yet: `git diff` and `git diff --cached`), new untracked files of the feature (`git status --short`), and the code they call.
+- Do not open `steps.json`, `checks.json`, `inventory.md` or `report.txt` in the first half, even if they are already there.
 - Do not change the project, its data or the running app. You may read the data files and run pure functions of the code with `node -e` to recompute a number. Do not send requests that change data.
 
 ## 2. Write the questions before reading the steps
@@ -27,7 +29,8 @@ Write a list for yourself of what a complete check of this change must show. Eac
   - Each filter, select or tab: picked alone at least once (one value is enough when all its values go through the same code; plus "all"), not only in combination with other filters, and the result count for it. A second value alone through the same line of code is a duplicate step, not coverage.
   - Each action that changes saved state (a quantity, a name, a role, a setting): the new value read back after a page reload or in another place that reads it from the server.
   - Each time window or expiry (an edit window, a token lifetime, a date range): both sides of the edge. Inside the window the action works; outside it the person sees the refusal. A window is never skipped as "needs waiting": a record created just outside the edge in the prepared data, or a page opened before the edge and used after it, covers it.
-  - Each refusal of the API that a page cannot reach (another user's record, a role without rights): its status code and error body, in a step with `request` or a step that says how to send it.
+  - Each refusal of the API that a page cannot reach (another user's record, a role without rights): its status code and error body, in `checks.json` or in a step with `request`.
+  - Each `uses` line of `facts.md`: does the old page or function that calls the changed code still do what it did? A step on that page, or the reason the change cannot reach it.
   - Each boundary number (every `<`, `<=`, `>`, `>=`, length, count, date limit): the allowed value exactly at the limit and the first value just outside it, on the side the code enforces it, each with its own expected result.
   - Each percentage, division or rounding (`Math.floor`, `round`, `toFixed`): an input where the exact result has a fraction, so rounding down, up or to nearest give different numbers. A total where 10% is a whole number passes whatever the rounding.
   - Each form that is sent or saved: what happens to the form afterwards (fields cleared or kept, counter back to zero, the «Сохранить»/«Отправить» button inactive again, focus), as the code sets it. Put it in a step of its own if the step that sends is full.
@@ -39,7 +42,7 @@ Write this list as `<run folder>/review.md`, one question per line. Leave the an
 
 ## 3. Test the steps against the questions
 
-Now read `steps.json`, `inventory.md` and `report.txt`. For each question, find the step that answers it and the exact words in its `do` or `expect`. Write the step id after the question, or `missing`. Every `facts.md` line ends with a step id or a report line; none stays blank.
+Copy `steps.json` to `steps.before-review.json` if that copy is not there; never edit the copy. Now read `steps.json`, `checks.json` (requests a program sends before the person starts; section 3 of `steps-guide.md`), `inventory.md` and `report.txt`. A check answers a question about a status code or an error body as well as a step does; what the person sees in the page needs a step. For each question, find the step that answers it and the exact words in its `do` or `expect`. Write the step id after the question, or `missing`. Every `facts.md` line ends with a step id or a report line; none stays blank.
 
 - An inventory line that says `→ s3-2` counts only if s3-2 really says it. Read the step; the inventory is the other helper's claim, not evidence.
 - A question answered only "in passing" (a column named for one role but not the other, a filter value used only together with another filter) is `missing`.
@@ -52,6 +55,7 @@ Then check in reverse. From the final steps alone (not the inventory), list whic
 
 Go through the steps in order. For each `expect`, split it into the separate things it claims (a text, a number, a state of a button, a redirect, a row in a list). For each claim, find the line of code that makes it true and note `file:line` in `review.md`.
 
+- **Each check in `checks.json`** the same way: its `status` and texts from the line of the handler that answers, for that login and that record. Add a check for a refusal nobody covers, and drop a step that only repeats a check.
 - **Recompute every number and count in step order**, from the prepared data plus everything earlier steps did: records added, deleted, edited. A list that had 3 items and got 2 added in earlier steps has 5. This is the most common wrong claim.
 - **Recompute with code, not by eye**: every number, sum, percentage and count in an `expect` is recomputed with `node -e` from the code's own formula (import the function, or copy its line) and the prepared data, or read from the running API with a `GET`. Paste the command and its result into `review.md`. Again after any merge or reorder of steps.
 - **Quoted texts** must match the code character for character, after the code's own formatting (thousand separators, dates, plural forms). Find each one with `grep -rF` in the code or in `facts.md`; a quote that is not there, after formatting, is a wrong claim.

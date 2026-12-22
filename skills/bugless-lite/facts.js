@@ -1,13 +1,16 @@
 #!/usr/bin/env node
-// Facts from the uncommitted change, found by plain lexing rather than by reading: page texts, limits, boundaries,
+// Facts from the change (uncommitted, or a whole branch with --base), found by plain lexing rather than by reading: page texts, limits, boundaries,
 // rounding, status and error codes, UI effects, branches and routes, each with file:line.
-// Usage: node facts.js <project dir> [run dir]   (prints the list; with a run dir also writes <run dir>/facts.md)
+// Usage: node facts.js <project dir> [run dir] [--base <branch or commit>]
+//   prints the list; with a run dir also writes <run dir>/facts.md
+//   --base: everything since the change left that branch or commit, committed or not. Without it: the uncommitted
+//   change, or, when there is none, the commits of the current branch.
 // server.js --check requires this file for the facts.md and quote warnings, so nothing here runs on require.
 const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const KINDS = ['texts', 'limits', 'boundaries', 'rounding', 'status', 'ui', 'branches', 'routes'];
+const KINDS = ['texts', 'limits', 'boundaries', 'rounding', 'status', 'ui', 'branches', 'routes', 'uses'];
 const KIND_TITLES = {
   texts: 'Texts the page or the API shows (each should appear in a step, an inventory line or the report)',
   limits: 'Limits and numbers (try the value itself, one below and one above)',
@@ -17,8 +20,9 @@ const KIND_TITLES = {
   ui: 'UI effects (disabled, hidden, cleared, messages, dialogs, timers, storage, requests)',
   branches: 'Branches (each condition has a case where it holds and one where it does not)',
   routes: 'Routes',
+  uses: 'Old code that uses what changed (it was not touched, so nobody looked at it: the first place to look for a regression)',
 };
-const PER_KIND = { texts: 150, limits: 60, boundaries: 60, rounding: 30, status: 60, ui: 80, branches: 80, routes: 40 };
+const PER_KIND = { texts: 150, limits: 60, boundaries: 60, rounding: 30, status: 60, ui: 80, branches: 80, routes: 40, uses: 30 };
 const MAX_LINES = 400;
 const MAX_FILE = 1024 * 1024;
 
@@ -383,16 +387,38 @@ function fileFacts(rel, src, lines) {
 const skipPath = (rel) => rel.split('/').some((p) => SKIP_DIRS.has(p)) || SKIP_NAMES.test(path.basename(rel)) || TEST_FILE.test(rel);
 const isBinary = (buf) => buf.subarray(0, 8000).includes(0);
 
-// The uncommitted change: { root, files: [{ rel, lines: Set|null }] }, or { note } when there is none to read.
-function readChange(dir) {
+const EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904';
+
+// What the change is compared with: { rev, label }, or { note } when --base names nothing.
+function pickBase(git, wanted) {
+  const commit = (ref) => { try { return git('rev-parse', '--verify', '-q', '--end-of-options', `${ref}^{commit}`).trim(); } catch { return ''; } };
+  const fork = (ref) => { try { return git('merge-base', commit(ref), 'HEAD').trim(); } catch { return ''; } };
+  if (!commit('HEAD')) return { rev: EMPTY_TREE, label: 'the whole project (no commits yet)' };
+  if (wanted) {
+    const rev = commit(wanted) && fork(wanted);
+    return rev ? { rev, label: `everything since ${wanted} (${rev.slice(0, 9)})` } : { note: `bugless facts: no common commit with "${wanted}"; no facts` };
+  }
+  let dirty = '';
+  try { dirty = git('status', '--porcelain', '--', ':/', ':(top,exclude).bugless'); } catch {} // our own folder is not the work
+  if (dirty.trim()) return { rev: 'HEAD', label: 'the uncommitted change' };
+  // Nothing uncommitted: the work was committed on the way, so take the commits of this branch.
+  for (const ref of ['origin/HEAD', 'origin/main', 'origin/master', 'main', 'master']) {
+    const rev = commit(ref) && fork(ref);
+    if (rev && rev !== commit('HEAD')) return { rev, label: `the commits of this branch since ${ref} (${rev.slice(0, 9)})` };
+  }
+  return { rev: 'HEAD', label: 'the uncommitted change (there is none: name the commit before the work with --base)' };
+}
+
+// The change: { root, base, files: [{ rel, lines: Set|null }] }, or { note } when there is none to read.
+function readChange(dir, wanted) {
   const git = (...args) => execFileSync('git', ['-C', dir, '-c', 'core.quotePath=false', ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
   let root;
   try { root = git('rev-parse', '--show-toplevel').trim(); } catch { return { note: `bugless facts: ${dir} is not a git repository; no facts` }; }
   const files = new Map();
-  let base = 'HEAD';
-  try { git('rev-parse', '--verify', '-q', 'HEAD'); } catch { base = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'; } // no commits yet: against the empty tree
+  const base = pickBase(git, wanted);
+  if (base.note) return base;
   let diff = '';
-  try { diff = execFileSync('git', ['-C', root, '-c', 'core.quotePath=false', 'diff', base, '--no-color', '--no-ext-diff', '--no-renames', '-U0', '--src-prefix=a/', '--dst-prefix=b/', '--'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { diff = ''; }
+  try { diff = execFileSync('git', ['-C', root, '-c', 'core.quotePath=false', 'diff', base.rev, '--no-color', '--no-ext-diff', '--no-renames', '-U0', '--src-prefix=a/', '--dst-prefix=b/', '--'], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { diff = ''; }
   // Header lines are read only before the first hunk of a file, so a removed line `-- x` is not taken for one.
   // Git puts a tab after a name with a space in it.
   const name = (p) => (p === '/dev/null' ? null : p.replace(/\t$/, '').replace(/^"?[ab]\//, '').replace(/"$/, ''));
@@ -411,11 +437,56 @@ function readChange(dir) {
   let untracked = '';
   try { untracked = execFileSync('git', ['-C', root, '-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch {}
   for (const rel of untracked.split('\0').filter(Boolean)) files.set(rel, null);
-  return { root, removed, files: [...files].filter(([rel, lines]) => !skipPath(rel) && (lines === null || lines.size)).map(([rel, lines]) => ({ rel, lines })) };
+  return { root, base, removed, files: [...files].filter(([rel, lines]) => !skipPath(rel) && (lines === null || lines.size)).map(([rel, lines]) => ({ rel, lines })) };
 }
 
-function collect(dir) {
-  const change = readChange(dir);
+// Names declared at the top of a file whose body the change touches: [{ name, line }]
+const DECLARATION = /^(?:export\s+)?(?:default\s+)?(?:public\s+|abstract\s+|final\s+)*(?:async\s+)?(?:function\*?|class|const|let|var|def|func|fn|interface|enum|trait|struct)\s+([A-Za-z_$][\w$]*)/;
+function changedNames(src, lines) {
+  const out = new Map(); let cur = null;
+  src.split('\n').forEach((l, i) => {
+    const m = DECLARATION.exec(l);
+    if (m) cur = { name: m[1], line: i + 1 };
+    else if (/^(?:module\.)?exports\b|^import\b|^export\s*[{*]/.test(l)) cur = null;
+    if (cur && lines.has(i + 1) && l.trim() && cur.name.length >= 4 && !out.has(cur.name)) out.set(cur.name, cur);
+  });
+  return [...out.values()];
+}
+
+// Files the change did not touch that use a name whose code it changed. Languages with import paths must also
+// name the changed file, so an unrelated function with the same name is not reported.
+const NEEDS_IMPORT = /\.(m?[jt]s|c[jt]s|[jt]sx|vue|svelte|py)$/i;
+function usesOf(change) {
+  const touched = new Set(change.files.map((f) => f.rel)); const out = [];
+  for (const { rel, lines } of change.files) {
+    if (!lines || DATA_FILE.test(rel) || !CODE_EXT.test(rel) || /\.json$/i.test(rel)) continue;
+    let src;
+    try { if (fs.statSync(path.join(change.root, rel)).size > MAX_FILE) continue; src = fs.readFileSync(path.join(change.root, rel), 'utf8'); } catch { continue; }
+    const stem = path.basename(rel).replace(/\.[^.]+$/, '');
+    const modules = /^(index|__init__)$/.test(stem) ? [path.basename(path.dirname(rel))] : [stem];
+    for (const { name } of changedNames(src, lines).slice(0, 20)) {
+      let hits = '';
+      try { hits = execFileSync('git', ['-C', change.root, '-c', 'core.quotePath=false', 'grep', '-nIwF', '-z', '-e', name, '--'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { continue; } // no hits, or far too many
+      const seen = new Set();
+      for (const h of hits.split('\n')) {
+        const [file, line, text] = h.split('\0');
+        if (!text || touched.has(file) || seen.has(file) || skipPath(file) || !CODE_EXT.test(file) || /\.json$/i.test(file)) continue;
+        if (/^\s*(\/\/|#|\*|import\b|from\b)/.test(text) || /\brequire\(/.test(text)) continue; // the use, not the import
+        if (NEEDS_IMPORT.test(rel)) {
+          let other = ''; try { other = fs.readFileSync(path.join(change.root, file), 'utf8'); } catch { continue; }
+          if (!other.split('\n').some((l) => /\b(import|from|require)\b/.test(l) && modules.some((m) => new RegExp(`(^|[^\\w-])${m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\w-]|$)`).test(l)))) continue;
+        }
+        seen.add(file);
+        out.push({ kind: 'uses', file, line: Number(line), text: `${name} from ${rel}` });
+        if (seen.size >= 8) break;
+      }
+    }
+  }
+  return out;
+}
+
+function collect(dir, wanted) {
+  const change = readChange(dir, wanted);
   if (change.note) return change;
   const facts = [];
   for (const { rel, lines } of change.files) {
@@ -431,16 +502,17 @@ function collect(dir) {
     if (skipPath(rel)) continue;
     try { for (const f of fileFacts(rel, lines.join('\n'), null)) if (f.kind === 'texts') old.add(f.text); } catch {}
   }
-  return { facts: facts.filter((f) => f.kind !== 'texts' || !old.has(f.text)), files: change.files.length };
+  try { facts.push(...usesOf(change)); } catch {}
+  return { facts: facts.filter((f) => f.kind !== 'texts' || !old.has(f.text)), files: change.files.length, base: change.base.label };
 }
 
-function render({ facts, files }) {
-  const out = ['# Facts from the change', '', `Found by \`facts.js\` in the added lines of ${files} changed file(s). Not a judgement: a list to check the inventory against.`];
+function render({ facts, files, base }) {
+  const out = ['# Facts from the change', '', `Found by \`facts.js\` in the added lines of ${files} changed file(s)${base ? `; compared: ${base}` : ''}. Not a judgement: a list to check the inventory against.`];
   let total = out.length; let cut = 0;
   for (const kind of KINDS) {
     const seen = new Map();
     for (const f of facts.filter((x) => x.kind === kind)) {
-      const key = f.text;
+      const key = kind === 'uses' ? `${f.file} ${f.text}` : f.text; // every old place counts, not only the first
       if (seen.has(key)) seen.get(key).more++;
       else seen.set(key, { ...f, more: 0 });
     }
@@ -557,14 +629,17 @@ module.exports = { lex, fileFacts, collect, render, parseTexts, literalPart, unc
 
 if (require.main === module) {
   try {
-    const dir = process.argv[2];
-    if (!dir) { console.log('usage: node facts.js <project dir> [run dir]'); process.exit(0); }
-    const res = collect(path.resolve(dir));
+    const args = process.argv.slice(2);
+    const at = args.indexOf('--base');
+    const base = at < 0 ? undefined : args.splice(at, 2)[1];
+    const [dir, runDir] = args;
+    if (!dir || (at >= 0 && !base)) { console.log('usage: node facts.js <project dir> [run dir] [--base <branch or commit>]'); process.exit(0); }
+    const res = collect(path.resolve(dir), base);
     if (res.note) { console.log(res.note); process.exit(0); }
     const md = render(res);
     process.stdout.write(md);
-    if (process.argv[3]) {
-      try { fs.mkdirSync(process.argv[3], { recursive: true }); fs.writeFileSync(path.join(process.argv[3], 'facts.md'), md); } catch (e) { console.log(`bugless facts: could not write facts.md: ${e.message}`); }
+    if (runDir) {
+      try { fs.mkdirSync(runDir, { recursive: true }); fs.writeFileSync(path.join(runDir, 'facts.md'), md); } catch (e) { console.log(`bugless facts: could not write facts.md: ${e.message}`); }
     }
   } catch (e) {
     console.log(`bugless facts: stopped early: ${e && e.message}`);

@@ -231,3 +231,37 @@ test('ungroundedQuotes skips texts in a script the code does not have', () => {
   const steps = { scenarios: [{ id: 's1', steps: [{ id: 's1-1', do: 'x', expect: '`Корзина пуста`' }] }] };
   assert.deepEqual(ungroundedQuotes(steps, corpusOf([dir])), []);
 });
+
+test('a clean tree: the commits of the branch are the change; --base takes any commit; a wrong --base says so', () => {
+  const dir = repo();
+  git(dir, 'branch', '-M', 'main');
+  git(dir, 'checkout', '-q', '-b', 'feature');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'feature');
+  fs.mkdirSync(path.join(dir, '.bugless')); fs.writeFileSync(path.join(dir, '.bugless', 'rules.md'), 'x');
+  assert.match(facts(dir), /commits of this branch since main[\s\S]*texts: `Корзина пуста`/);
+  fs.writeFileSync(path.join(dir, 'late.js'), "toast('Поздний текст');\n");
+  const dirty = facts(dir);
+  assert.match(dirty, /the uncommitted change/);
+  assert.doesNotMatch(dirty, /Корзина пуста/);
+  const all = facts(dir, '--base', 'main');
+  assert.match(all, /Корзина пуста/);
+  assert.match(all, /Поздний текст/);
+  assert.match(facts(dir, '--base', 'nope'), /no common commit with "nope"/);
+  assert.match(facts(dir, '--base', '--output=x'), /no common commit/);
+});
+
+test('uses: old files that call a changed function, not strangers with the same name', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-uses-'));
+  git(dir, 'init', '-q');
+  const write = (f, s) => { fs.mkdirSync(path.dirname(path.join(dir, f)), { recursive: true }); fs.writeFileSync(path.join(dir, f), s); };
+  write('src/cart.js', 'export function calcTotal(items) {\n  return items.length;\n}\nexport function untouched() {\n  return 1;\n}\n');
+  write('src/order.js', "import { calcTotal, untouched } from './cart.js';\nshow(calcTotal(list));\nuntouched();\n");
+  write('src/other.js', 'const calcTotal = () => 5;\ncalcTotal();\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'base');
+  write('src/cart.js', 'export function calcTotal(items) {\n  return items.length * 2;\n}\nexport function untouched() {\n  return 1;\n}\n');
+  const out = facts(dir);
+  assert.match(out, /src\/order\.js:2 — uses: `calcTotal from src\/cart\.js`/);
+  assert.doesNotMatch(out, /other\.js|uses: `untouched/);
+});
