@@ -92,6 +92,7 @@ node demo/run.js
 skills/bugless-lite/   главный скил: SKILL.md, steps-guide.md, review-guide.md, facts.js, preflight.js,
                        server.js, panel.html (список), launch.html (запуск окна), тесты
 skills/quick|recheck|autotest|setup/   отдельные скилы
+agents/helper.md        помощник, который пишет и проверяет шаги; начинает только с файловыми инструментами
 extension/             Chrome-расширение: боковая панель с тем же списком
 rules/, templates/     правила и шаблоны сценариев
 examples/              готовые прогоны для образца

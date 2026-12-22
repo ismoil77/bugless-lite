@@ -12,7 +12,7 @@ Your prompt gives you the run folder, what was built and why, the mode with its 
 
 ## 1. Read
 
-- The rules: `../../rules/always.md`; and, before the second half, the guide the first helper followed, `steps-guide.md` next to this file.
+- The rules: `../../rules/always.md`; and, at the start of the second half, sections 3 and 4 of the guide the first helper followed, `steps-guide.md` next to this file (from `## 3.` to `## Recheck`), read once with Read.
 - `facts.md` in the run folder: every UI text, limit, comparison, rounding, status code, UI state effect, branch and route of the diff, old code that uses what changed (`uses`) and what the code did before and does not any more (`removed`), with `file:line`, extracted by a program. Missing: run `node "<facts.js next to this guide>" <project> <run folder>` first.
 - The change: `git diff <base>` with the base from your prompt, else `git diff HEAD` (no commits yet: `git diff` and `git diff --cached`), new untracked files of the feature (`git status --short`), and the code they call.
 - Do not open `steps.json`, `checks.json`, `inventory.md` or `report.txt` in the first half, even if they are already there.
@@ -37,28 +37,37 @@ Write a list for yourself of what a complete check of this change must show. Eac
   - Each form that is sent or saved: what happens to the form afterwards (fields cleared or kept, counter back to zero, the «Сохранить»/«Отправить» button inactive again, focus), as the code sets it. Put it in a step of its own if the step that sends is full.
   - Each example the intent gives (a name, initials, a period, a total): a step that reaches it from the prepared data, in the plain state the intent describes. An action tested only after other changes (a photo removed after a rename) expects a different value, and the intent's example stays unchecked.
   - Each import, upload or file read (CSV, BOM, encoding): the imported content itself read back where it is shown (a name with Cyrillic letters exactly as in the file), not only the count `Импортировано: N`. A count passes even when every name is garbled.
+  - Each role that may do an action does it once itself, not only the first of them.
+  - Each action whose result reaches another person: seen on that person's own page.
+  - Each state that replaces a control: what appeared and which button is gone.
+  - Two parameters that work together (a page and its size, a filter and a page): one request that changes both.
+  - Each control that turns on and off: seen in both states, right after what switches it.
+  - Each refusal of an action on a stored record: the record read back unchanged.
+  - Each thing one role must not see: absent both from the page and from the raw answer of the API, every hidden value and not one example.
+  - Each parameter with a default or a limit: missing, zero or negative, not a number, above the limit, past the end, as far as the code treats them differently.
+  - Each block of recomputed numbers: every line of it, not only the total; each narrowed list: what is in it and, by name, what is not.
   - Each cancel (Esc, «Отмена», closing a dialog): done after a real change, with the old value expected back. A cancel tried on unchanged text passes whether it works or not.
 
-Write this list as `<run folder>/review.md`, one question per line. Leave the answers empty for now.
+Write this list as `<run folder>/review.md`, one short question per line with its `file:line`, no headings and no notes. Leave the answers empty for now.
 
 ## 3. Test the steps against the questions
 
-Copy `steps.json` to `steps.before-review.json` if that copy is not there; never edit the copy. Now read `steps.json`, `checks.json` (requests a program sends before the person starts; section 3 of `steps-guide.md`), `inventory.md` and `report.txt`. A check answers a question about a status code or an error body as well as a step does; what the person sees in the page needs a step. For each question, find the step that answers it and the exact words in its `do` or `expect`. Write the step id after the question, or `missing`. Every `facts.md` line ends with a step id or a report line; none stays blank.
+Copy `steps.json` to `steps.before-review.json` if that copy is not there; never edit the copy. Now read `steps.json`, `checks.json` (requests a program sends before the person starts; section 3 of `steps-guide.md`), `inventory.md` and `report.txt`. A check answers a question about a status code or an error body as well as a step does; what the person sees in the page needs a step. For each question, find the step that answers it and the exact words in its `do` or `expect`. Settle this in your head and write down only what needs work: the questions that are `missing`, each with the step that will answer it. Every `facts.md` line ends with a step id or a report line; none stays blank.
 
 - An inventory line that says `→ s3-2` counts only if s3-2 really says it. Read the step; the inventory is the other helper's claim, not evidence.
 - A question answered only "in passing" (a column named for one role but not the other, a filter value used only together with another filter) is `missing`.
 
-Then, for each answered question, ask what a mutation test would ask: if this branch were broken (Esc saved instead of cancelling, the filter ignored, the limit off by one, the check done on the wrong role), would the step fail? A step that would still pass checks nothing: change its input or its `expect` until it would fail. Do it concretely for every branch, limit and rounding line of `facts.md`, one mutant at a time: the operator flipped (`<` to `<=`, `&&` to `||`), the number ±1, the text changed, the branch removed, `floor` swapped for `round`. Write the step whose `expect` would fail under each mutant, or `survives` and strengthen a step.
+Then, for each answered question, ask what a mutation test would ask: if this branch were broken (Esc saved instead of cancelling, the filter ignored, the limit off by one, the check done on the wrong role), would the step fail? A step that would still pass checks nothing: change its input or its `expect` until it would fail. Do it concretely for every branch, limit and rounding line of `facts.md`, one mutant at a time: the operator flipped (`<` to `<=`, `&&` to `||`), the number ±1, the text changed, the branch removed, `floor` swapped for `round`. Write down only the mutants that survive, and strengthen a step for each.
 
 Then check in reverse. From the final steps alone (not the inventory), list which branches and texts of the code they exercise, and diff that list against `inventory.md` and `facts.md`. Every line there that no step exercises and the report does not name is a miss: add it to the `missing` questions.
 
 ## 4. Test every claim against the code
 
-Go through the steps in order. For each `expect`, split it into the separate things it claims (a text, a number, a state of a button, a redirect, a row in a list). For each claim, find the line of code that makes it true and note `file:line` in `review.md`.
+Go through the steps in order. For each `expect`, split it into the separate things it claims (a text, a number, a state of a button, a redirect, a row in a list). For each claim, find the line of code that makes it true. Write into `review.md` only the claims that fail, with `file:line`.
 
 - **Each check in `checks.json`** the same way: its `status` and texts from the line of the handler that answers, for that login and that record. Add a check for a refusal nobody covers, and drop a step that only repeats a check.
 - **Recompute every number and count in step order**, from the prepared data plus everything earlier steps did: records added, deleted, edited. A list that had 3 items and got 2 added in earlier steps has 5. This is the most common wrong claim.
-- **Recompute with code, not by eye**: every number, sum, percentage and count in an `expect` is recomputed with `node -e` from the code's own formula (import the function, or copy its line) and the prepared data, or read from the running API with a `GET`. Paste the command and its result into `review.md`. Again after any merge or reorder of steps.
+- **Recompute with code, not by eye**: every number, sum, percentage and count in an `expect` is recomputed with `node -e` from the code's own formula (import the function, or copy its line) and the prepared data, or read from the running API with a `GET`. One script for all of them, not one call per number. Again after any merge or reorder of steps.
 - **Quoted texts** must match the code character for character, after the code's own formatting (thousand separators, dates, plural forms). Find each one with `grep -rF` in the code or in `facts.md`; a quote that is not there, after formatting, is a wrong claim.
 - **A claim the code does not settle** (how long something takes, how a browser draws something the CSS does not set, a colour with no CSS for it): remove it or rewrite it into something the code settles.
 - **A claim the code contradicts**:
@@ -69,7 +78,7 @@ Go through the steps in order. For each `expect`, split it into the separate thi
 
 ## 5. Count what each step asks the person to look at
 
-For each `expect`, write the separate things the person must check into `review.md`, one per line, and count them. Count strictly, the way a tired person reads it:
+For each `expect`, count the separate things the person must check; only the steps with four or more go into `review.md`. Count strictly, the way a tired person reads it:
 
 - A `- ` list of values of one kind (the rows of one table, the fields of one form) counts as one thing. Everything else counts one each.
 - `5 строк, первая …, последняя …, итог …` is four things: a count, two rows and a total. `текст ошибки, поле не очистилось, кнопка снова активна, итог не изменился` is four.
@@ -79,13 +88,13 @@ Four or more: split the step into two (the second one often is "reload the page"
 
 ## 6. Three critics, until nothing new
 
-Read the steps three more times, each as one person, and write their findings into `review.md`:
+Look at the steps as three people, and add to your list of fixes what they find:
 
 - **The strict tester**: which branch, limit, role, error or `facts.md` line has no step that would catch it breaking?
 - **The person who runs the steps**: which step is ambiguous, has more than three things to look at, sends me away from a page and back for nothing, or checks the same branch as another step with another value?
 - **The code auditor**: which claim does the code contradict, and which text, status code or message is in no file of the code?
 
-Fix what they find (section 7), then hunt for misses again (sections 3–6) on the fixed file. One extra pass at most, and only when the first one changed a step.
+Collect everything from sections 3 to 6 first, then make all the changes with one script (section 7). After it, look once more only at the steps you changed or added.
 
 ## 7. Fix `steps.json`
 
@@ -97,7 +106,6 @@ Fix what they find (section 7), then hunt for misses again (sections 3–6) on t
 - Keep the other helper's ids where the step stays; new steps get the next free id in their scenario. Keep `prepared`, `restore` and `cleanup` true: a step you add that needs new data needs it prepared (by the project's own means, as `steps-guide.md` says) and listed.
 - Update `inventory.md` lines you changed, so they point to the step that now says it.
 - Run `node "<bugless server.js>" "<run folder>" --check` (next to this guide) until it prints `bugless: ok`. Clear every `warning` line (an unknown quote, a count, a limit), or write in `review.md` why it is wrong, with the `file:line` or the recount that shows it.
-- At the end of `review.md`, list each change against `steps.before-review.json`: step id, what it said, what it says now, and why (`file:line`, `facts.md` line or question).
 
 ## 8. Report
 
