@@ -15,7 +15,7 @@ const { skipPath, DECLARATION, CODE_EXT } = require('./facts.js');
 const MAX_STEPS = 10;
 const NEAR = 15; // lines: how far from a changed line, inside the same block, a step's code may stand
 const MAX_UNTRACKED = 256 * 1024;
-const SECRET = /(^|\/)\.env|\.(pem|key|p12|pfx)$/i;
+const isSecret = (rel) => /^\.env/i.test(path.basename(rel)) || /\.(pem|key|p12|pfx)$/i.test(rel);
 
 const run = (cwd, env, args, input) => execFileSync('git', ['-C', cwd, '-c', 'core.quotePath=false', '-c', 'core.safecrlf=false', ...args], { encoding: 'utf8', input, maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'ignore'], env: { ...process.env, ...env } });
 const rootOf = (dir) => run(dir, {}, ['rev-parse', '--show-toplevel']).trim();
@@ -32,7 +32,7 @@ function writeTree(root, env, index) {
   try {
     run(root, e, ['add', '-u', '--', ':/']);
     const fresh = run(root, e, ['ls-files', '--others', '--exclude-standard', '-z']).split('\0').filter((rel) => {
-      if (!rel || skipPath(rel) || SECRET.test(rel)) return false;
+      if (!rel || skipPath(rel) || isSecret(rel)) return false;
       try { const st = fs.lstatSync(path.join(root, rel)); return st.isFile() && st.size <= MAX_UNTRACKED; } catch { return false; }
     });
     if (fresh.length) run(root, e, ['update-index', '--add', '-z', '--stdin'], `${fresh.join('\0')}\0`);
@@ -107,7 +107,7 @@ function touched(dir, sourceDir, newDir) {
   const blockAt = (rel, line) => blocksOf(rel).find((b) => line >= b.from && line <= b.to);
   // Functions the fix changed: whoever calls one may behave differently.
   const names = [];
-  for (const [rel, { hunks }] of changed) if (CODE_EXT.test(rel)) for (const b of blocksOf(rel)) if (b.name && b.name.length >= 4 && hunks.some((h) => h.from <= b.to && lastOf(h) >= b.from)) names.push({ name: b.name, rel, re: new RegExp(`(?<![\\w$])${b.name.replace(/\$/g, '\\$')}(?![\\w$])`) });
+  for (const [rel, { hunks }] of changed) if (CODE_EXT.test(rel)) for (const b of blocksOf(rel)) if (b.name && b.name.length >= 4 && hunks.some((h) => h.from <= b.to && lastOf(h) >= b.from)) names.push({ name: b.name, rel, re: new RegExp(`(?<![\\w$])${b.name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\w$])`) });
 
   const best = new Map();
   const add = (id, score, why) => { if (!best.has(id) || best.get(id).score > score) best.set(id, { id, score, why }); };
