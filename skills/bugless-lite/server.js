@@ -80,6 +80,15 @@ const problem = invalid(steps);
 if (problem) fail(problem);
 if (process.argv.includes('--check')) {
   // Lets whoever wrote steps.json verify it before a server starts.
+  // checks.json: requests preflight.js makes instead of the person. Hosts are checked there, where they are allowed by hand.
+  if (fs.existsSync(path.join(runDir, 'checks.json'))) {
+    let bad;
+    try {
+      const data = JSON.parse(fs.readFileSync(path.join(runDir, 'checks.json'), 'utf8'));
+      bad = require('./preflight.js').invalid(data, null);
+    } catch (e) { bad = e.message; }
+    if (bad) fail(`checks.json: ${bad}`);
+  }
   const count = steps.scenarios.reduce((n, sc) => n + sc.steps.length, 0);
   console.log(`bugless: ok, ${steps.scenarios.length} scenarios, ${count} steps`);
   // API runs are one request per step and quick to follow, so they may run to 35.
@@ -130,7 +139,8 @@ if (process.argv.includes('--check')) {
     const report = read('report.txt');
     const factsMd = read('facts.md');
     if (factsMd) {
-      const missed = facts.uncoveredTexts(factsMd, [...facts.stringsOf(steps), read('inventory.md'), report]);
+      let checks = []; try { checks = facts.stringsOf(JSON.parse(read('checks.json'))); } catch {}
+      const missed = facts.uncoveredTexts(factsMd, [...facts.stringsOf(steps), ...checks, read('inventory.md'), report]);
       for (const f of missed.slice(0, 15)) console.log(`bugless: warning: facts.md: \`${f.text}\` (${f.file}:${f.line}) is in the change but no step, inventory line or report line mentions it`);
       if (missed.length > 15) console.log(`bugless: warning: facts.md: ${missed.length - 15} more texts like these`);
     }
