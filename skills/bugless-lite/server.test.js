@@ -118,6 +118,18 @@ test('--check names vague wording and checks quotes in an English project too', 
   assert.match(r.stdout, /warning: step s1-2: quoted `Order was paid` is not in the code/);
 });
 
+test('--check knows the data the run\'s own script puts into the stand, and code quoted in the inventory', () => {
+  const dir = runDir({ title: 'T', scenarios: [{ id: 's1', title: 'A', steps: [{ id: 's1-1', do: 'x', expect: 'Клиент `Склад Чиланзар`, сообщение `Выдуманный текст`' }] }] });
+  fs.writeFileSync(path.join(path.resolve(dir, '..', '..', '..'), 'page.js'), "h1.textContent = 'Отчёт';\n");
+  fs.writeFileSync(path.join(dir, 'prepare.js'), "db.add({ client: 'Склад Чиланзар' });\n");
+  fs.writeFileSync(path.join(dir, 'inventory.md'), '- `TTL * 60 * 1000`, `POST /api/teams`, `Нет мест` → s1-1\n');
+  const r = spawnSync(process.execPath, [SERVER, dir, '--check'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /quoted `Выдуманный текст`/);
+  assert.match(r.stdout, /inventory\.md quotes `Нет мест`/);
+  assert.doesNotMatch(r.stdout, /Чиланзар|TTL|teams/);
+});
+
 test('results.json takes an object only', async (t) => {
   const dir = runDir();
   const s = await start(dir);

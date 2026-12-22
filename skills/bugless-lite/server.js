@@ -118,7 +118,7 @@ if (process.argv.includes('--check')) {
   const inventory = path.join(runDir, 'inventory.md');
   if (fs.existsSync(inventory)) {
     const all = JSON.stringify(steps.scenarios);
-    const code = /[(){}[\]=<>$|\\]|\.(js|ts|css|html|json)\b|:\d|^[.#]|^\/|^[a-z]+[A-Z_]|^[a-z_]+$|^\w+(\.\w+)+$|^[a-z-]+: |\s[.#]\w/;
+    const code = /[(){}[\]=<>$|\\]|\.(js|ts|css|html|json)\b|:\d|^[.#]|^\/|^[a-z]+[A-Z_]|^[a-z_]+$|^\w+(\.\w+)+$|^[a-z-]+: |\s[.#]\w|\s[*+/%-]\s\w*\d|^(GET|POST|PUT|PATCH|DELETE|HEAD) /;
     const placeholder = /(^|[^\p{L}])(N|M|X|K|ДД|ММ|ГГГГ|ЧЧ|HH|MM|YYYY|DD)([^\p{L}]|$)|…|\.\.\./u;
     const seen = new Set();
     for (const line of fs.readFileSync(inventory, 'utf8').split('\n')) {
@@ -156,6 +156,8 @@ if (process.argv.includes('--check')) {
       const extra = [report];
       for (const sc of steps.scenarios) for (const st of sc.steps) extra.push(st.do || '');
       for (const p of steps.prepared || []) extra.push(p.label || '', p.text || '');
+      // The helper's own scripts put data into the stand; git may ignore the store they write to.
+      for (const f of fs.readdirSync(runDir)) if (/\.(m?js|cjs|ts|py|rb|php|sh|sql|csv)$/i.test(f)) extra.push(read(f));
       const corpus = facts.corpusOf([project, path.join(runDir, 'files')]);
       const bad = facts.ungroundedQuotes(steps, corpus, extra.join('\n'));
       for (const q of bad.slice(0, 15)) console.log(`bugless: warning: step ${q.id}: quoted \`${q.text}\` is not in the code; copy page texts exactly`);

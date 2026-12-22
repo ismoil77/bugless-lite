@@ -38,6 +38,12 @@ for (const d of fs.readdirSync(path.join(root, 'skills'))) {
   if (head && /^[\w-]+: +(?!["'|>]).*:( |$)/m.test(head[1])) bad(f, 'a value with ": " in it needs quotes');
 }
 
+// Helpers the skills start: without a name, a description and a tool list they would start with every connected plugin again.
+for (const a of files.filter((x) => /^agents\/[^/]+\.md$/.test(x))) {
+  const head = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(root, a), 'utf8').replace(/\r/g, ''));
+  for (const k of ['name', 'description', 'tools']) if (!head || !new RegExp(`^${k}:\\s*\\S`, 'm').test(head[1])) bad(a, `front matter needs ${k}`);
+}
+
 if (fs.existsSync(path.join(root, 'extension/manifest.json'))) {
   const m = read('extension/manifest.json');
   if (m.manifest_version !== 3) bad('extension/manifest.json', 'manifest_version must be 3');

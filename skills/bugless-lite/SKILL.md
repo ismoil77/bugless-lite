@@ -60,7 +60,7 @@ The person only checks. Everything a machine can do before the check — startin
 
    First make the run folder and the facts both helpers start from (texts, limits, branches and routes of the change, old code that uses what changed, and what the code no longer does, with `file:line`): `node "${CLAUDE_SKILL_DIR}/facts.js" "<project root>" "<absolute run dir>" --base <base>` (no base: leave `--base` out). If it finds nothing although code changed, the base is wrong: fix it and run it again.
 
-   Then start two helpers **at the same time** (Agent tool, general-purpose, foreground, both calls in one message). They do not wait for each other, so the person gets the page sooner, and the second one cannot be steered by steps it has not seen. Both prompts contain:
+   Then start two helpers **at the same time** (Agent tool, type `bugless-lite:helper`, foreground, both calls in one message; if that type is not in your list, general-purpose). `bugless-lite:helper` starts with the file tools only, without the descriptions of every connected plugin, which costs several times less. They do not wait for each other, so the person gets the page sooner, and the second one cannot be steered by steps it has not seen. Both prompts contain:
    - the absolute run folder: `.bugless/threads/<YYYY-MM-DD-HHMM>-<slug>/` (local time; slug: a few lowercase latin words for the feature, joined by `-`);
    - 3–8 lines on what was built and why, the user's focus, the base, and the language of this conversation (steps are written in it);
    - what is running: addresses, logins, how the data is reached (database, API, console command);
