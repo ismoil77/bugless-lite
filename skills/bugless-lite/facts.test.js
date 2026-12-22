@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 
 const FACTS = path.join(__dirname, 'facts.js');
-const { fileFacts, ungroundedQuotes, uncoveredTexts, literalPart, corpusOf } = require('./facts.js');
+const { fileFacts, ungroundedQuotes, uncoveredTexts, literalPart, corpusOf, wordingIssues } = require('./facts.js');
 
 const git = (cwd, ...args) => execFileSync('git', args, { cwd, stdio: 'pipe', env: { ...process.env, GIT_AUTHOR_NAME: 'T', GIT_AUTHOR_EMAIL: 't@example.com', GIT_COMMITTER_NAME: 'T', GIT_COMMITTER_EMAIL: 't@example.com' } });
 const facts = (...args) => execFileSync(process.execPath, [FACTS, ...args], { encoding: 'utf8' });
@@ -133,7 +133,8 @@ test('a file name with a space; a new text that is part of a removed one; a move
   const out = facts(dir);
   assert.match(out, /- my file\.js:2 — texts: `Новый текст тут`/, out);
   assert.match(out, /- b\.js:2 — texts: `Ошибка`/, out);
-  assert.doesNotMatch(out, /Старый текст|Ошибка сети/, out);
+  assert.doesNotMatch(out, /Старый текст|— texts: `Ошибка сети/, out);
+  assert.match(out, /- a\.js:1 — removed: `texts: Ошибка сети`/, out);
 });
 
 test('jsx: texts inside elements only, several closing tags on a line', () => {
@@ -264,4 +265,49 @@ test('uses: old files that call a changed function, not strangers with the same 
   const out = facts(dir);
   assert.match(out, /src\/order\.js:2 — uses: `calcTotal from src\/cart\.js`/);
   assert.doesNotMatch(out, /other\.js|uses: `untouched/);
+});
+
+test('removed: a check, a limit and a route that are gone; moved code took nothing away; users of a deleted function', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-gone-'));
+  git(dir, 'init', '-q');
+  const write = (f, s) => fs.writeFileSync(path.join(dir, f), s);
+  write('api.js', "export function save(req, res) {\n  if (!req.user) return res.status(401);\n  const MAX_NAME = 50;\n  if (req.body.agree) keep();\n  store(req.body);\n}\n\nexport function formatName(x) {\n  return x.trim();\n}\n");
+  write('list.js', "import { save, formatName } from './api.js';\nbutton.onclick = () => save(req, res);\nshow(formatName(user));\n");
+  write('old.js', "route('GET', '/legacy', page);\n");
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'base');
+  write('api.js', 'export function save(req, res) {\n  const MAX_NAME = 500;\n  store(req.body);\n}\n');
+  write('agree.js', 'export const check = (req) => {\n    if (req.body.agree) keep();\n};\n');
+  fs.rmSync(path.join(dir, 'old.js'));
+  const out = facts(dir);
+  assert.match(out, /api\.js:\d+ — removed: `branches: if \(!req\.user\)`/);
+  assert.match(out, /— removed: `limits: MAX_NAME = 50`/);
+  assert.match(out, /old\.js:1 — removed: `routes: GET \/legacy` \(the file is deleted\)/);
+  assert.doesNotMatch(out, /removed: `branches: if \(req\.body\.agree/);
+  assert.match(out, /list\.js:3 — uses: `formatName from api\.js` \(deleted by the change\)/);
+  assert.match(out, /list\.js:2 — uses: `save from api\.js`\n/);
+  assert.ok(out.indexOf('## removed') < out.indexOf('## limits'));
+});
+
+test('removed: a change that only deletes lines is a change too', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'td-only-'));
+  git(dir, 'init', '-q');
+  const file = path.join(dir, 'pay.js');
+  fs.writeFileSync(file, 'function pay(sum) {\n  if (sum > LIMIT) return refuse();\n  send(sum);\n}\n');
+  git(dir, 'add', '-A');
+  git(dir, 'commit', '-q', '-m', 'base');
+  fs.writeFileSync(file, 'function pay(sum) {\n  send(sum);\n}\n');
+  assert.match(facts(dir), /in the changed lines of 1 file[\s\S]*pay\.js:1 — removed: `branches: if \(sum > LIMIT\)`/);
+});
+
+test('wordingIssues: vague, unsure and misplaced checks are named; definite clauses pass', () => {
+  const step = (id, d, expect) => ({ id, do: d, expect });
+  const found = wordingIssues({ scenarios: [{ steps: [
+    step('s1-1', 'Нажмите «Сохранить»', 'Форма работает корректно'),
+    step('s1-2', 'Click `Save`', 'The list is shown as expected'),
+    step('s1-3', 'Откройте страницу и проверьте, что есть заголовок', 'Возможно, появится подсказка'),
+    step('s1-4', 'Введите «Проверьте, что всё хорошо»', 'Итог посчитан правильно: `84,75`; надпись «Всё работает»; кнопка неактивна'),
+    step('s1-5', 'Нажмите «Проверить»', 'Правильность не показана, строк 5, сумма 12 верно и нормально'),
+  ] }] });
+  assert.deepEqual(found.map((f) => `${f.id} ${f.why.split(' ').slice(0, 2).join(' ')}`), ['s1-1 expect does', 's1-2 expect does', 's1-3 expect is', 's1-3 do holds', 's1-4 expect does']);
 });

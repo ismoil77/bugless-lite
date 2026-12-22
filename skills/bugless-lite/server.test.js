@@ -91,3 +91,38 @@ test('a foreign Host is refused (DNS rebinding)', async (t) => {
   });
   assert.equal(status, 403);
 });
+
+test('an attached video is sent in parts', async (t) => {
+  const dir = runDir();
+  fs.mkdirSync(path.join(dir, 'media'));
+  fs.writeFileSync(path.join(dir, 'media', 'v.webm'), '0123456789');
+  const s = await start(dir);
+  t.after(() => s.p.kill());
+  const get = (range) => fetch(s.url + 'media/v.webm', { headers: range ? { range } : {} });
+  for (const [range, status, body, where] of [
+    [null, 200, '0123456789', null], ['bytes=2-4', 206, '234', 'bytes 2-4/10'], ['bytes=7-', 206, '789', 'bytes 7-9/10'],
+    ['bytes=-3', 206, '789', 'bytes 7-9/10'], ['bytes=0-99', 206, '0123456789', 'bytes 0-9/10'], ['bytes=10-', 416, '', 'bytes */10'], ['bytes=5-2', 200, '0123456789', null],
+  ]) {
+    const r = await get(range);
+    assert.deepEqual([r.status, await r.text(), r.headers.get('content-range')], [status, body, where], String(range));
+  }
+});
+
+test('--check names vague wording and checks quotes in an English project too', async () => {
+  const dir = runDir({ title: 'T', scenarios: [{ id: 's1', title: 'A', steps: [
+    { id: 's1-1', do: 'Click `Save`', expect: 'The form works correctly' }, { id: 's1-2', do: 'Click `Save`', expect: 'The message `Order was paid`' }] }] });
+  fs.writeFileSync(path.join(path.resolve(dir, '..', '..', '..'), 'page.js'), "msg.textContent = 'Order saved';\n");
+  const r = spawnSync(process.execPath, [SERVER, dir, '--check'], { encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /warning: step s1-1: "The form works correctly": expect does not say what is seen/);
+  assert.match(r.stdout, /warning: step s1-2: quoted `Order was paid` is not in the code/);
+});
+
+test('results.json takes an object only', async (t) => {
+  const dir = runDir();
+  const s = await start(dir);
+  t.after(() => s.p.kill());
+  for (const [body, status] of [['null', 400], ['[]', 400], ['"x"', 400], ['{"steps":{}}', 204]]) {
+    assert.equal((await fetch(s.url + 'results.json', { method: 'PUT', headers: { 'x-bugless-run': 'r1' }, body })).status, status, body);
+  }
+});

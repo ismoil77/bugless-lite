@@ -94,19 +94,34 @@ async function signIn(login) {
   return headers;
 }
 
+// The answer as text, as JSON written anew and as the bare values in it: a server may send `\u0430` for a Russian
+// letter, `\/` for a slash or spaces after colons, and the text a check names is the same text.
+function forms(text) {
+  let data; try { data = JSON.parse(text); } catch { return text; }
+  const values = [];
+  const walk = (v) => { if (typeof v === 'string') values.push(v); else if (v && typeof v === 'object') Object.values(v).forEach(walk); };
+  walk(data);
+  return [text, JSON.stringify(data), ...values].join('\n');
+}
+
 function compare(expect, got) {
-  const diff = [];
+  const diff = []; const body = forms(got.text);
   if (got.status !== expect.status) diff.push(`status ${got.status} instead of ${expect.status}`);
-  for (const t of expect.contains || []) if (!got.text.includes(t)) diff.push(`no \`${t}\` in the answer`);
-  for (const t of expect.absent || []) if (got.text.includes(t)) diff.push(`\`${t}\` is in the answer`);
+  for (const t of expect.contains || []) if (!body.includes(t)) diff.push(`no \`${t}\` in the answer`);
+  for (const t of expect.absent || []) if (body.includes(t)) diff.push(`\`${t}\` is in the answer`);
   return diff;
 }
 
-async function run(data) {
-  const auth = {}; const results = [];
+async function signInAll(data) {
+  const auth = {};
   for (const [name, login] of Object.entries(data.logins || {})) {
     try { auth[name] = { headers: await signIn(login) }; } catch (e) { auth[name] = { error: why(e) }; }
   }
+  return auth;
+}
+
+async function run(data, auth) {
+  const results = [];
   // One at a time, in order: a stand with a request limit or a single worker answers as it does to a person.
   for (const c of data.checks) {
     const out = { id: c.id, title: c.title, ...(c.from ? { from: c.from } : {}), ok: false };
@@ -126,7 +141,10 @@ async function run(data) {
 }
 
 // The pages the steps open. Without a login a page may redirect or refuse, so only a page that is gone or broken counts.
-async function visit(steps, allow) {
+// A page that refuses is opened again with each login of checks.json: a page broken for those who may see it is found too.
+async function visit(steps, allow, auth = {}) {
+  const logins = Object.entries(auth).filter(([, a]) => a.headers);
+  const open = async (url, headers = {}) => (await send({ url, headers: { Accept: 'text/html,*/*', ...headers } })).status;
   const urls = new Map();
   for (const sc of steps.scenarios || []) for (const st of sc.steps || []) {
     if (typeof st.url !== 'string') continue;
@@ -139,7 +157,14 @@ async function visit(steps, allow) {
   for (let i = 0; i < list.length; i += 4) {
     out.push(...await Promise.all(list.slice(i, i + 4).map(async ([url, step]) => {
       try {
-        const { status } = await send({ url, headers: { Accept: 'text/html,*/*' } });
+        const status = await open(url);
+        if ([301, 302, 303, 307, 308, 401, 403].includes(status)) {
+          for (const [name, { headers }] of logins) {
+            const inside = await open(url, headers);
+            if (inside >= 500) return { url, step, status: inside, as: name, ok: false, problem: `answers ${inside} when signed in as ${name}` };
+            if (inside < 300) return { url, step, status: inside, as: name, ok: true };
+          }
+        }
         const ok = status < 500 && status !== 404 && status !== 410;
         return { url, step, status, ok, ...(ok ? {} : { problem: `answers ${status}` }) };
       } catch (e) { return { url, step, ok: false, problem: why(e) }; }
@@ -163,10 +188,10 @@ function note(steps, checks) {
 module.exports = { invalid, isLocal, compare, note };
 
 async function main() {
-  const args = process.argv.slice(2); const allow = [];
-  for (let i; (i = args.indexOf('--allow-host')) >= 0;) allow.push(String(args.splice(i, 2)[1]).toLowerCase());
+  const args = process.argv.slice(2); const allow = []; let noHost = false;
+  for (let i; (i = args.indexOf('--allow-host')) >= 0;) { const host = args.splice(i, 2)[1]; if (!host || host.startsWith('--')) noHost = true; else allow.push(host.toLowerCase()); }
   const stop = (msg) => { console.log(`bugless: preflight failed: ${msg}`); process.exitCode = 2; };
-  if (!args[0]) return stop('usage: node preflight.js <run dir> [--allow-host <host>]');
+  if (!args[0] || noHost) return stop('usage: node preflight.js <run dir> [--allow-host <host>]');
   const dir = path.resolve(args[0]); const file = (...p) => path.join(dir, ...p);
   let steps; let data = { checks: [] };
   try { steps = JSON.parse(fs.readFileSync(file('steps.json'), 'utf8')); } catch (e) { return stop(`steps.json: ${e.message}`); }
@@ -176,7 +201,8 @@ async function main() {
     const bad = invalid(data, allow);
     if (bad) return stop(bad);
   }
-  const [pages, checks] = [await visit(steps, allow), await run(data)];
+  const auth = await signInAll(data);
+  const pages = await visit(steps, allow, auth); const checks = await run(data, auth);
   // Answers from an earlier try must not be taken for this one's.
   fs.rmSync(file('checks'), { recursive: true, force: true });
   if (checks.length) fs.mkdirSync(file('checks'));

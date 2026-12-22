@@ -1,6 +1,6 @@
 ---
 name: setup
-description: Set up bugless-lite in this project once: create .bugless/ with context (how to run the stand, test logins, how to create data), project rules, own templates and references, filled from the repository. Use before the first bugless-lite run, or when the user wants to teach bugless-lite about the project.
+description: "Set up bugless-lite in this project once: create .bugless/ with context (how to run the stand, test logins, how to create data), project rules, own templates and references, filled from the repository. Use before the first bugless-lite run, or when the user wants to teach bugless-lite about the project."
 ---
 
 # bugless-lite setup

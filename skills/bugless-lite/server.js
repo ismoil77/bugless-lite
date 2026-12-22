@@ -136,6 +136,9 @@ if (process.argv.includes('--check')) {
   try {
     const facts = require('./facts.js');
     const read = (f) => { try { return fs.readFileSync(path.join(runDir, f), 'utf8'); } catch { return ''; } };
+    const vague = facts.wordingIssues(steps);
+    for (const w of vague.slice(0, 15)) console.log(`bugless: warning: step ${w.id}: "${w.text}": ${w.why}`);
+    if (vague.length > 15) console.log(`bugless: warning: ${vague.length - 15} more wordings like these`);
     const report = read('report.txt');
     const factsMd = read('facts.md');
     if (factsMd) {
@@ -154,8 +157,7 @@ if (process.argv.includes('--check')) {
       for (const sc of steps.scenarios) for (const st of sc.steps) extra.push(st.do || '');
       for (const p of steps.prepared || []) extra.push(p.label || '', p.text || '');
       const corpus = facts.corpusOf([project, path.join(runDir, 'files')]);
-      // No Cyrillic anywhere in the project: its texts come from elsewhere (a database, a translation service).
-      const bad = /[а-яё]/.test(corpus) ? facts.ungroundedQuotes(steps, corpus, extra.join('\n')) : [];
+      const bad = facts.ungroundedQuotes(steps, corpus, extra.join('\n'));
       for (const q of bad.slice(0, 15)) console.log(`bugless: warning: step ${q.id}: quoted \`${q.text}\` is not in the code; copy page texts exactly`);
       if (bad.length > 15) console.log(`bugless: warning: ${bad.length - 15} more quotes not in the code`);
     }
@@ -185,6 +187,16 @@ function send(res, code, body = '', type = 'text/plain; charset=utf-8') {
 const PAGE_CSP = "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; media-src 'self' blob:; connect-src 'self'; frame-ancestors 'self' chrome-extension:; base-uri 'none'; form-action 'none'";
 // Types the page shows as thumbnails; any other attached or prepared file is sent as a download.
 const INLINE = /^(image\/(png|jpeg|gif|webp)|video\/)/;
+// Videos are fetched in parts: without this a browser cannot jump inside one, and Safari does not play it at all.
+// Returns { start, end }, null (send the whole file) or false (the part is outside the file).
+function partOf(header, size) {
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header || '');
+  if (!m || (!m[1] && !m[2])) return null;
+  const start = m[1] ? Number(m[1]) : Math.max(0, size - Number(m[2]));
+  const end = m[1] && m[2] ? Math.min(Number(m[2]), size - 1) : size - 1;
+  if (m[1] && m[2] && Number(m[2]) < start) return null;
+  return start < size && start <= end ? { start, end } : false;
+}
 function serveFile(res, file, { page = false, userFile = false } = {}) {
   fs.stat(file, (err, st) => {
     if (err || !st.isFile()) return send(res, 404, 'not found');
@@ -196,8 +208,15 @@ function serveFile(res, file, { page = false, userFile = false } = {}) {
       headers['Content-Security-Policy'] = "default-src 'none'; img-src 'self'; media-src 'self'; sandbox";
       if (!INLINE.test(type)) headers['Content-Disposition'] = 'attachment';
     }
-    res.writeHead(200, headers);
-    pipeline(fs.createReadStream(file), res).catch(() => res.destroy()); // an unreadable file must not take the server down
+    const part = userFile ? partOf(res.req.headers.range, st.size) : null;
+    if (userFile) headers['Accept-Ranges'] = 'bytes';
+    if (part === false) {
+      res.writeHead(416, { 'Content-Range': `bytes */${st.size}` });
+      return res.end();
+    }
+    if (part) Object.assign(headers, { 'Content-Length': part.end - part.start + 1, 'Content-Range': `bytes ${part.start}-${part.end}/${st.size}` });
+    res.writeHead(part ? 206 : 200, headers);
+    pipeline(fs.createReadStream(file, part || {}), res).catch(() => res.destroy()); // an unreadable file must not take the server down
   });
 }
 
@@ -213,9 +232,14 @@ function dropRemovedMedia(data) {
   }
 }
 
+const MAX_BODY = 5 * 1024 * 1024; // marks and comments; files go to media/
 async function readBody(req) {
   const chunks = [];
-  for await (const c of req) chunks.push(c);
+  let size = 0;
+  for await (const c of req) {
+    if ((size += c.length) > MAX_BODY) throw new Error('too large');
+    chunks.push(c);
+  }
   return Buffer.concat(chunks).toString('utf8');
 }
 
@@ -265,6 +289,7 @@ async function handle(req, res) {
     } catch {
       return send(res, 400, 'bad json');
     }
+    if (!data || typeof data !== 'object' || Array.isArray(data)) return send(res, 400, 'results must be an object');
     const file = path.join(runDir, 'results.json');
     fs.writeFileSync(file + '.tmp', JSON.stringify(data, null, 2));
     fs.renameSync(file + '.tmp', file);
@@ -371,6 +396,7 @@ function preferredPort(name) {
 const server = http.createServer((req, res) =>
   handle(req, res).catch((e) => {
     console.error('bugless: request failed: ' + (e && e.message)); // e.g. a full disk: the session should see why saves fail
+    if (res.headersSent) return res.destroy(); // the answer had begun: a second head would throw
     send(res, 500, String(e && e.message));
   }),
 );

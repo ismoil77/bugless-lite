@@ -6,6 +6,7 @@ const LAST = 4747 + 99 + 20; // preferredPort() range plus its 20 retries
 const frame = document.getElementById('frame');
 const wait = document.getElementById('wait');
 let current = null; // { port, name, startedAt }
+let misses = 0; // probes in a row without an answer
 const params = new URLSearchParams(location.search);
 const TAB = Number(params.get('tab')) || null; // the tab this panel belongs to
 let wantPort = Number(params.get('port')) || null; // known when opened from the launcher: no scanning needed
@@ -27,6 +28,7 @@ async function scan() {
 }
 
 function show(run) {
+  misses = 0;
   current = run;
   frame.src = `http://127.0.0.1:${run.port}/panel?host=ext`;
   frame.hidden = false;
@@ -47,7 +49,9 @@ async function loop() {
   if (current) {
     // The server exits on Finish: then the panel says so and can be closed.
     const alive = await probe(current.port);
-    if (!alive || alive.name !== current.name) showWait('Готово', 'Проверка закончилась. Панель можно закрыть.', true);
+    misses = alive ? 0 : misses + 1;
+    // One slow answer (a busy computer, a laptop waking up) is not the end: the frame would lose what is being typed.
+    if ((alive && alive.name !== current.name) || misses >= 4) showWait('Проверка остановлена', 'Если итог ещё не отправлен, продолжите её в Claude Code: /bugless-lite resume.', true);
   } else if (wantPort) {
     const run = await probe(wantPort);
     if (run) show(run);

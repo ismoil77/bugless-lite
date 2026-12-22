@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Facts from the change (uncommitted, or a whole branch with --base), found by plain lexing rather than by reading: page texts, limits, boundaries,
-// rounding, status and error codes, UI effects, branches and routes, each with file:line.
+// rounding, status and error codes, UI effects, branches and routes, each with file:line; plus what the change took away.
 // Usage: node facts.js <project dir> [run dir] [--base <branch or commit>]
 //   prints the list; with a run dir also writes <run dir>/facts.md
 //   --base: everything since the change left that branch or commit, committed or not. Without it: the uncommitted
@@ -10,8 +10,12 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { execFileSync } = require('node:child_process');
 
-const KINDS = ['texts', 'limits', 'boundaries', 'rounding', 'status', 'ui', 'branches', 'routes', 'uses'];
+// The order in facts.md. The two short lists about old behaviour come first, so a big change cannot push them out.
+const KINDS = ['removed', 'uses', 'texts', 'limits', 'boundaries', 'rounding', 'status', 'ui', 'branches', 'routes'];
+// What counts as behaviour when it disappears, the most telling first.
+const REMOVED_KINDS = ['branches', 'boundaries', 'status', 'limits', 'routes', 'rounding', 'ui', 'texts'];
 const KIND_TITLES = {
+  removed: 'What the code did before and does not any more (was it asked for? If not, it is the likeliest regression)',
   texts: 'Texts the page or the API shows (each should appear in a step, an inventory line or the report)',
   limits: 'Limits and numbers (try the value itself, one below and one above)',
   boundaries: 'Comparisons (test both sides of each boundary)',
@@ -22,7 +26,7 @@ const KIND_TITLES = {
   routes: 'Routes',
   uses: 'Old code that uses what changed (it was not touched, so nobody looked at it: the first place to look for a regression)',
 };
-const PER_KIND = { texts: 150, limits: 60, boundaries: 60, rounding: 30, status: 60, ui: 80, branches: 80, routes: 40, uses: 30 };
+const PER_KIND = { removed: 40, texts: 150, limits: 60, boundaries: 60, rounding: 30, status: 60, ui: 80, branches: 80, routes: 40, uses: 30 };
 const MAX_LINES = 400;
 const MAX_FILE = 1024 * 1024;
 
@@ -422,7 +426,8 @@ function readChange(dir, wanted) {
   // Header lines are read only before the first hunk of a file, so a removed line `-- x` is not taken for one.
   // Git puts a tab after a name with a space in it.
   const name = (p) => (p === '/dev/null' ? null : p.replace(/\t$/, '').replace(/^"?[ab]\//, '').replace(/"$/, ''));
-  let cur = null; let old = null; let line = 0; let hunk = false; const removed = new Map();
+  let cur = null; let old = null; let line = 0; let hunk = false; 
+  const removed = new Map(); const gaps = new Map(); // the old lines with their place in the new file; the places alone
   for (const l of diff.split('\n')) {
     if (l.startsWith('diff --git ')) { hunk = false; cur = old = null; continue; }
     if (l.startsWith('@@')) { hunk = true; const m = /\+(\d+)/.exec(l); line = m ? Number(m[1]) : 0; continue; }
@@ -432,23 +437,27 @@ function readChange(dir, wanted) {
       continue;
     }
     if (cur && l[0] === '+') files.get(cur).add(line++);
-    else if (old && l[0] === '-') { if (!removed.has(old)) removed.set(old, []); removed.get(old).push(l.slice(1)); }
+    else if (old && l[0] === '-') {
+      if (!removed.has(old)) removed.set(old, []); removed.get(old).push({ text: l.slice(1), at: Math.max(1, line) });
+      if (cur) { if (!gaps.has(cur)) gaps.set(cur, new Set()); gaps.get(cur).add(Math.max(1, line)); }
+    }
   }
   let untracked = '';
   try { untracked = execFileSync('git', ['-C', root, '-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch {}
   for (const rel of untracked.split('\0').filter(Boolean)) files.set(rel, null);
-  return { root, base, removed, files: [...files].filter(([rel, lines]) => !skipPath(rel) && (lines === null || lines.size)).map(([rel, lines]) => ({ rel, lines })) };
+  return { root, base, removed, files: [...files].filter(([rel, lines]) => !skipPath(rel) && (lines === null || lines.size || gaps.has(rel))).map(([rel, lines]) => ({ rel, lines, gaps: gaps.get(rel) || new Set() })) };
 }
 
 // Names declared at the top of a file whose body the change touches: [{ name, line }]
 const DECLARATION = /^(?:export\s+)?(?:default\s+)?(?:public\s+|abstract\s+|final\s+)*(?:async\s+)?(?:function\*?|class|const|let|var|def|func|fn|interface|enum|trait|struct)\s+([A-Za-z_$][\w$]*)/;
-function changedNames(src, lines) {
+// `gaps`: lines after which something was deleted; the deleted code was part of what stands there.
+function changedNames(src, lines, gaps) {
   const out = new Map(); let cur = null;
   src.split('\n').forEach((l, i) => {
     const m = DECLARATION.exec(l);
     if (m) cur = { name: m[1], line: i + 1 };
     else if (/^(?:module\.)?exports\b|^import\b|^export\s*[{*]/.test(l)) cur = null;
-    if (cur && lines.has(i + 1) && l.trim() && cur.name.length >= 4 && !out.has(cur.name)) out.set(cur.name, cur);
+    if (cur && l.trim() && (lines.has(i + 1) || (gaps.has(i + 1) && !/^[)\]}]/.test(l))) && cur.name.length >= 4 && !out.has(cur.name)) out.set(cur.name, cur);
   });
   return [...out.values()];
 }
@@ -458,13 +467,21 @@ function changedNames(src, lines) {
 const NEEDS_IMPORT = /\.(m?[jt]s|c[jt]s|[jt]sx|vue|svelte|py)$/i;
 function usesOf(change) {
   const touched = new Set(change.files.map((f) => f.rel)); const out = [];
-  for (const { rel, lines } of change.files) {
+  const read = (rel) => { try { return fs.readFileSync(path.join(change.root, rel), 'utf8'); } catch { return ''; } };
+  // Names the change deleted and declares nowhere else: whoever still uses one is broken.
+  const declared = (list) => list.map((l) => DECLARATION.exec(l)).filter(Boolean).map((m) => m[1]);
+  const alive = new Set(change.files.flatMap(({ rel }) => (CODE_EXT.test(rel) ? declared(read(rel).split('\n')) : [])));
+  const known = new Map(change.files.map((f) => [f.rel, f]));
+  for (const rel of change.removed.keys()) if (!known.has(rel) && !skipPath(rel)) known.set(rel, { rel, lines: new Set(), gaps: new Set() });
+  for (const { rel, lines, gaps } of known.values()) {
     if (!lines || DATA_FILE.test(rel) || !CODE_EXT.test(rel) || /\.json$/i.test(rel)) continue;
-    let src;
-    try { if (fs.statSync(path.join(change.root, rel)).size > MAX_FILE) continue; src = fs.readFileSync(path.join(change.root, rel), 'utf8'); } catch { continue; }
+    const src = read(rel);
+    if (src.length > MAX_FILE) continue;
+    const gone = [...new Set(declared((change.removed.get(rel) || []).map((l) => l.text)))].filter((n) => n.length >= 4 && !alive.has(n));
+    const names = [...gone.map((name) => ({ name, gone: true })), ...changedNames(src, lines, gaps)];
     const stem = path.basename(rel).replace(/\.[^.]+$/, '');
     const modules = /^(index|__init__)$/.test(stem) ? [path.basename(path.dirname(rel))] : [stem];
-    for (const { name } of changedNames(src, lines).slice(0, 20)) {
+    for (const { name, gone: deleted } of names.slice(0, 20)) {
       let hits = '';
       try { hits = execFileSync('git', ['-C', change.root, '-c', 'core.quotePath=false', 'grep', '-nIwF', '-z', '-e', name, '--'], { encoding: 'utf8', maxBuffer: 16 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] }); } catch { continue; } // no hits, or far too many
       const seen = new Set();
@@ -477,7 +494,7 @@ function usesOf(change) {
           if (!other.split('\n').some((l) => /\b(import|from|require)\b/.test(l) && modules.some((m) => new RegExp(`(^|[^\\w-])${m.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}([^\\w-]|$)`).test(l)))) continue;
         }
         seen.add(file);
-        out.push({ kind: 'uses', file, line: Number(line), text: `${name} from ${rel}` });
+        out.push({ kind: 'uses', file, line: Number(line), text: `${name} from ${rel}`, ...(deleted ? { note: 'deleted by the change' } : {}) });
         if (seen.size >= 8) break;
       }
     }
@@ -497,22 +514,40 @@ function collect(dir, wanted) {
   }
   // A text that a removed line already had was on the page before: only its line changed.
   // Whole texts are compared, in any file: a moved text is old, a new text that is part of an old one is new.
-  const old = new Set();
+  const old = new Set(); const before = [];
+  const deletedFiles = [...change.removed.keys()].filter((rel) => !skipPath(rel) && !change.files.some((f) => f.rel === rel));
   for (const [rel, lines] of change.removed) {
     if (skipPath(rel)) continue;
-    try { for (const f of fileFacts(rel, lines.join('\n'), null)) if (f.kind === 'texts') old.add(f.text); } catch {}
+    try {
+      for (const f of fileFacts(rel, lines.map((l) => l.text).join('\n'), null)) {
+        if (f.kind === 'texts') old.add(f.text);
+        before.push({ ...f, line: lines[f.line - 1]?.at || 1 });
+      }
+    } catch {}
   }
+  // Gone means gone from every changed file: a line that was moved or only reindented took nothing away.
+  const now = new Set();
+  const key = (f) => `${f.kind} ${f.text.replace(/\s+/g, '')}`;
+  if (before.length) for (const { rel } of change.files) {
+    try { const src = fs.readFileSync(path.join(change.root, rel)); if (src.length <= MAX_FILE && !isBinary(src)) for (const f of fileFacts(rel, src.toString('utf8'), null)) now.add(key(f)); } catch {}
+  }
+  const lost = [];
+  for (const f of before.filter((x) => !now.has(key(x))).sort((a, b) => REMOVED_KINDS.indexOf(a.kind) - REMOVED_KINDS.indexOf(b.kind))) {
+    // `if (n > 5)` already says `n > 5`
+    if (!lost.some((g) => g.file === f.file && g.line === f.line && g.text.includes(f.text))) lost.push(f);
+  }
+  lost.forEach((f) => facts.push({ kind: 'removed', file: f.file, line: f.line, text: `${f.kind}: ${f.text}`, ...(deletedFiles.includes(f.file) ? { note: 'the file is deleted' } : {}) }));
   try { facts.push(...usesOf(change)); } catch {}
-  return { facts: facts.filter((f) => f.kind !== 'texts' || !old.has(f.text)), files: change.files.length, base: change.base.label };
+  return { facts: facts.filter((f) => f.kind !== 'texts' || !old.has(f.text)), files: change.files.length + deletedFiles.length, base: change.base.label };
 }
 
 function render({ facts, files, base }) {
-  const out = ['# Facts from the change', '', `Found by \`facts.js\` in the added lines of ${files} changed file(s)${base ? `; compared: ${base}` : ''}. Not a judgement: a list to check the inventory against.`];
+  const out = ['# Facts from the change', '', `Found by \`facts.js\` in the changed lines of ${files} file(s)${base ? `; compared: ${base}` : ''}. Not a judgement: a list to check the inventory against.`];
   let total = out.length; let cut = 0;
   for (const kind of KINDS) {
     const seen = new Map();
     for (const f of facts.filter((x) => x.kind === kind)) {
-      const key = kind === 'uses' ? `${f.file} ${f.text}` : f.text; // every old place counts, not only the first
+      const key = kind === 'uses' || kind === 'removed' ? `${f.file} ${f.text}` : f.text; // every old place counts, not only the first
       if (seen.has(key)) seen.get(key).more++;
       else seen.set(key, { ...f, more: 0 });
     }
@@ -522,10 +557,10 @@ function render({ facts, files, base }) {
     if (list.length > room) { cut += list.length - room; list = list.slice(0, room); }
     if (!list.length) continue;
     out.push('', `## ${kind}: ${KIND_TITLES[kind]}`);
-    for (const f of list) out.push(`- ${f.file}:${f.line} — ${kind}: \`${f.text}\`${f.more ? ` (+${f.more} more)` : ''}`);
+    for (const f of list) out.push(`- ${f.file}:${f.line} — ${kind}: \`${f.text}\`${f.note ? ` (${f.note})` : ''}${f.more ? ` (+${f.more} more)` : ''}`);
     total = out.length;
   }
-  if (!facts.length) out.push('', 'No facts found in the added lines.');
+  if (!facts.length) out.push('', 'No facts found in the changed lines.');
   if (cut) out.push('', `(${cut} more facts cut; read the code for the rest)`);
   return out.join('\n') + '\n';
 }
@@ -625,7 +660,30 @@ function ungroundedQuotes(steps, corpus, extra = '') {
   return out;
 }
 
-module.exports = { lex, fileFacts, collect, render, parseTexts, literalPart, uncoveredTexts, corpusOf, ungroundedQuotes, stringsOf };
+// Wording that leaves the person guessing (the smells manual test cases are studied for): [{ id, text, why }].
+// Judged clause by clause; a clause with a quote, a value or a number in it says something definite and passes.
+const WORD = (list) => new RegExp(`(?<![\\p{L}\\p{N}])(?:${list})(?![\\p{L}\\p{N}])`, 'iu');
+const VAGUE = WORD('корректно|правильно|нормально|как (?:ожидается|ожидалось|положено|надо|нужно|следует|и должно быть)|вс[её] (?:хорошо|в порядке|ок|работает)|correctly|properly|as (?:expected|intended)|works? fine|looks? (?:good|ok|fine)');
+const UNSURE = WORD('возможно|наверное|вероятно|скорее всего|может быть|должно быть|probably|maybe|perhaps|possibly');
+const CHECK_IN_DO = WORD('убедитесь|удостоверьтесь|проверьте,? что|make sure|verify that|check that|ensure that');
+function wordingIssues(steps) {
+  const out = [];
+  const clauses = (text) => String(text || '').replace(/`[^`]*`|«[^»]*»|“[^”]*”|"[^"\n]*"/g, '0').split(/[;,\n]|[.!?:](?:\s|$)/).map((c) => c.trim()).filter(Boolean);
+  for (const sc of steps.scenarios || []) for (const st of sc.steps || []) {
+    const say = (text, why) => out.push({ id: st.id, text: clip(text, 80), why });
+    const expect = clauses(st.expect).filter((c) => !/\d/.test(c));
+    const vague = expect.find((c) => VAGUE.test(c));
+    if (vague) say(vague, 'expect does not say what is seen; name the text, value or place');
+    const unsure = expect.find((c) => UNSURE.test(c));
+    if (unsure) say(unsure, 'expect is a guess; read the code and say what happens');
+    const doing = clauses(String(st.do || '').replace(/(проверьте), (?=что)/gi, '$1 '));
+    const check = doing.find((c) => CHECK_IN_DO.test(c));
+    if (check) say(check, 'do holds a check; an action goes in do, what must be seen in expect');
+  }
+  return out;
+}
+
+module.exports = { lex, fileFacts, collect, render, parseTexts, literalPart, uncoveredTexts, corpusOf, ungroundedQuotes, stringsOf, wordingIssues };
 
 if (require.main === module) {
   try {

@@ -13,7 +13,7 @@ Your prompt gives you the run folder, what was built and why, the mode with its 
 ## 1. Read
 
 - The rules: `../../rules/always.md`; and, before the second half, the guide the first helper followed, `steps-guide.md` next to this file.
-- `facts.md` in the run folder: every UI text, limit, comparison, rounding, status code, UI state effect, branch and route of the diff, and old code that uses what changed (`uses`), with `file:line`, extracted by a program. Missing: run `node "<facts.js next to this guide>" <project> <run folder>` first.
+- `facts.md` in the run folder: every UI text, limit, comparison, rounding, status code, UI state effect, branch and route of the diff, old code that uses what changed (`uses`) and what the code did before and does not any more (`removed`), with `file:line`, extracted by a program. Missing: run `node "<facts.js next to this guide>" <project> <run folder>` first.
 - The change: `git diff <base>` with the base from your prompt, else `git diff HEAD` (no commits yet: `git diff` and `git diff --cached`), new untracked files of the feature (`git status --short`), and the code they call.
 - Do not open `steps.json`, `checks.json`, `inventory.md` or `report.txt` in the first half, even if they are already there.
 - Do not change the project, its data or the running app. You may read the data files and run pure functions of the code with `node -e` to recompute a number. Do not send requests that change data.
@@ -31,6 +31,7 @@ Write a list for yourself of what a complete check of this change must show. Eac
   - Each time window or expiry (an edit window, a token lifetime, a date range): both sides of the edge. Inside the window the action works; outside it the person sees the refusal. A window is never skipped as "needs waiting": a record created just outside the edge in the prepared data, or a page opened before the edge and used after it, covers it.
   - Each refusal of the API that a page cannot reach (another user's record, a role without rights): its status code and error body, in `checks.json` or in a step with `request`.
   - Each `uses` line of `facts.md`: does the old page or function that calls the changed code still do what it did? A step on that page, or the reason the change cannot reach it.
+  - Each `removed` line of `facts.md`: does the intent ask for this difference? If it does, which step fails with the old value? If it does not, it is a likely bug: a step expecting the old behaviour and a report line.
   - Each boundary number (every `<`, `<=`, `>`, `>=`, length, count, date limit): the allowed value exactly at the limit and the first value just outside it, on the side the code enforces it, each with its own expected result.
   - Each percentage, division or rounding (`Math.floor`, `round`, `toFixed`): an input where the exact result has a fraction, so rounding down, up or to nearest give different numbers. A total where 10% is a whole number passes whatever the rounding.
   - Each form that is sent or saved: what happens to the form afterwards (fields cleared or kept, counter back to zero, the «Сохранить»/«Отправить» button inactive again, focus), as the code sets it. Put it in a step of its own if the step that sends is full.

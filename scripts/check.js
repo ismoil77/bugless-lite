@@ -34,6 +34,8 @@ for (const d of fs.readdirSync(path.join(root, 'skills'))) {
   if (!fs.existsSync(path.join(root, f))) { bad(f, 'missing'); continue; }
   const head = /^---\n([\s\S]*?)\n---/.exec(fs.readFileSync(path.join(root, f), 'utf8').replace(/\r/g, ''));
   if (!head || !/^name:\s*\S/m.test(head[1]) || !/^description:\s*\S/m.test(head[1])) bad(f, 'front matter needs name and description');
+  // Unquoted, `text: more` is a mapping in YAML, and a strict reader refuses the whole front matter.
+  if (head && /^[\w-]+: +(?!["'|>]).*:( |$)/m.test(head[1])) bad(f, 'a value with ": " in it needs quotes');
 }
 
 if (fs.existsSync(path.join(root, 'extension/manifest.json'))) {
