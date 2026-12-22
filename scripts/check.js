@@ -47,6 +47,22 @@ if (fs.existsSync(path.join(root, 'extension/manifest.json'))) {
   }
 }
 
+// The Chrome Web Store texts must match the extension: every permission is justified in store/README.md,
+// and the port range in PRIVACY.md is the one the side panel scans.
+if (fs.existsSync(path.join(root, 'store/README.md')) && fs.existsSync(path.join(root, 'extension/manifest.json'))) {
+  const m = read('extension/manifest.json');
+  const store = fs.readFileSync(path.join(root, 'store/README.md'), 'utf8');
+  for (const p of [...(m.permissions || []), ...(m.host_permissions || [])]) {
+    if (!store.includes('`' + p + '`')) bad('store/README.md', `no justification for permission "${p}"`);
+  }
+  const side = fs.readFileSync(path.join(root, 'extension/sidepanel.js'), 'utf8');
+  const first = Number((/const FIRST = (\d+)/.exec(side) || [])[1]);
+  const last = (/const LAST = ([\d +]+);/.exec(side) || [])[1];
+  const lastN = last ? last.split('+').reduce((a, b) => a + Number(b), 0) : NaN;
+  const privacy = fs.existsSync(path.join(root, 'PRIVACY.md')) ? fs.readFileSync(path.join(root, 'PRIVACY.md'), 'utf8') : '';
+  if (!privacy.includes(`${first}–${lastN}`)) bad('PRIVACY.md', `port range should be ${first}–${lastN}, as in extension/sidepanel.js`);
+}
+
 const i = process.argv.indexOf('--tag');
 if (i > 0) {
   const tag = String(process.argv[i + 1] || '').replace(/^refs\/tags\//, '');
