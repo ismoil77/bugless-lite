@@ -2,7 +2,7 @@
 name: bugless-lite
 description: Simple manual end-to-end check of the feature built in this session. Prepares the stand and test data, writes accurate test steps grouped by scenario (edge cases included) and shows them as a plain checklist right next to the app (a narrow window or the Chrome extension's side panel), where the user marks each step as working, working with issues or broken, comments and attaches screenshots, then brings the results back into this session. Use when the user wants to test, try out or verify a feature by hand, and offer it yourself when a feature built in this session looks finished.
 argument-hint: "[focus] | quick | branch [base] | api | recheck [run] | resume [run] | collect [run]"
-allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/server.js":*), Bash(node "${CLAUDE_SKILL_DIR}/facts.js":*), Bash(node "${CLAUDE_SKILL_DIR}/preflight.js":*), Bash(node --version)
+allowed-tools: Bash(node "${CLAUDE_SKILL_DIR}/server.js":*), Bash(node "${CLAUDE_SKILL_DIR}/facts.js":*), Bash(node "${CLAUDE_SKILL_DIR}/touched.js":*), Bash(node "${CLAUDE_SKILL_DIR}/preflight.js":*), Bash(node --version)
 ---
 
 # bugless-lite
@@ -67,11 +67,11 @@ The person only checks. Everything a machine can do before the check — startin
    - the mode and its step limit: normal (about 25), `quick` (at most 7), `api` (steps with `request`, at most 35);
    - the templates that fit the diff (by name, chosen with `rules/choose-templates.md`), and the paths of `.bugless/context/`, `.bugless/rules.md`, `.bugless/templates/` and `.bugless/references/` if they exist.
 
-   The **writer**'s prompt adds "Read `${CLAUDE_SKILL_DIR}/steps-guide.md` first and follow it." It prepares the data and files, writes `steps.json` and `checks.json`, checks them and returns a short report. The **reviewer**'s prompt adds "Read `${CLAUDE_SKILL_DIR}/review-guide.md` first and do its first half (sections 1 and 2) only." It writes the questions a complete check must answer into `review.md` and returns `bugless questions: N`. No reviewer in `quick` mode and in a recheck. Without an Agent tool, follow both guides yourself, one after the other.
+   The **writer**'s prompt adds "Read `${CLAUDE_SKILL_DIR}/steps-guide.md` first and follow it. The other helper writes `checks.json`." (in `quick` mode and in a recheck, where there is no other helper, without the second sentence). It prepares the data and files, writes `steps.json`, checks it and returns a short report. The **reviewer**'s prompt adds "Read `${CLAUDE_SKILL_DIR}/review-guide.md` first and do its first half (sections 1 and 2) only." It writes the questions a complete check must answer into `review.md`, the requests a program can check into `checks.json`, and returns `bugless questions: N, checks: K`. No reviewer in `quick` mode and in a recheck. Without an Agent tool, follow both guides yourself, one after the other.
 
    When both are back, check the writer's result: `node "${CLAUDE_SKILL_DIR}/server.js" "<absolute run dir>" --check`. If that fails or the report starts with `bugless: failed`, give the writer the error once more; if it still fails, show the error and stop. A `warning` line about the step count: ask the writer once to trim (not in a recheck, whose steps are all needed); if it still warns, go on.
 
-   Then the reviewer's second half: continue the same helper (SendMessage with its id) with "The steps are written. Do the second half of the guide (sections 3 to 8)." If it cannot be continued, start a new one with the same prompt, the guide's path, and "The questions are in `review.md`; do sections 3 to 8." It tests every claim against the code, fixes `steps.json` and `checks.json` in place and returns `bugless review: N fixes`. Run `--check` again after it; if the review broke the file, give the reviewer the error once, and if it still fails, go on with the writer's file (`steps.before-review.json` in the run folder).
+   Then the reviewer's second half: continue the same helper (SendMessage with its id) with "The steps are written. Do the second half of the guide (the section \"The second half, short\")." If it cannot be continued, start a new one with the same prompt, the guide's path, and "The questions are in `review.md`; do the section \"The second half, short\"." It looks for the answer to each of its questions, fixes `steps.json` and `checks.json` in place and returns `bugless review: N fixes`. Run `--check` again after it; if the review broke the file, give the reviewer the error once, and if it still fails, go on with the writer's file (`steps.before-review.json` in the run folder).
 
    Then make sure what `prepared` promises still works, since preparing data can restart or reconfigure things: every address answers, and every login signs in the way the browser does it, with the same request its sign-in form sends and an `Origin: <app address>` header, for each app address that uses it (a request without `Origin` passes even when the browser would be refused).
    - Broken in the stand's setup (a config, a restarted service): fix it once, add the fix to `restore` if it changed a file or setting, tell the user what you changed, and check again.
@@ -123,7 +123,7 @@ Follow `rules/summary.md`. Read `steps.json` and `results.json` of the run, and 
    Then the general notes (`steps._general`), quoted short, with the paths of their screenshots; each point in them is handled like a step with issues.
 2. Each broken step, then each step with issues: its number (scenario.step, as on the page) and action, the user's comment, the paths of its screenshots, and the likely cause in the code (`file:line`) when you can find it.
 3. Skipped and unchecked steps in one short list, with the user's reasons.
-   In a recheck run, first every step that has `previous`, each with a verdict from its old and new status: fixed (now `pass`), better (`fail` → `issue`), not fixed (same status), worse (`issue` → `fail`), not rechecked (`skip` or no status). The items below then cover the steps that are not fixed.
+   In a recheck run, first every step that has `previous`, each with a verdict from its old and new status: fixed (now `pass`), better (`fail` → `issue`), not fixed (same status), worse (`issue` → `fail`), not rechecked (`skip` or no status). A step that was `pass` before is there because a fix touched it: say "still works", or, if it is `fail` or `issue` now, name it first: the fix broke it. The items below then cover the steps that are not fixed.
 4. A proposed order of fixes, then ask which ones to fix. Do not change code until the user agrees.
    If every step passed, offer `/bugless-lite:autotest` in one line instead: it turns the checked steps into automated tests.
 
@@ -139,7 +139,7 @@ For `api`, and for any step about an endpoint: give the step a `request` (`metho
 
 ## Recheck
 
-Repeats the broken steps and the steps with issues of a finished run, after fixes, with what was seen last time and what was fixed next to each step.
+Repeats the broken steps and the steps with issues of a finished run, after fixes, with what was seen last time and what was fixed next to each step. Adds the few steps that passed but stand on the code the fixes changed: a fix often breaks its neighbour.
 
 Source run: the one named in the arguments, otherwise the latest folder in `.bugless/threads/` by name whose `results.json` has `finished: true`. Say which run you took, and if a newer run is unfinished, mention it and that `/bugless-lite resume` continues it. Then:
 
@@ -147,10 +147,12 @@ Source run: the one named in the arguments, otherwise the latest folder in `.bug
 - a named run that is not finished: say so and suggest `/bugless-lite resume`;
 - no steps with status `fail` or `issue`: say there is nothing to recheck and stop.
 
-Otherwise take those steps, and follow [New run](#new-run) from step 2, with these differences:
+Otherwise find what the fixes touched: make the new run folder (its name is below) and run `node "${CLAUDE_SKILL_DIR}/touched.js" "<project root>" "<absolute source run>" "<absolute new run>"`. It compares the code with its state at the start of the source run and prints up to 10 more steps, each with the changed line. Leave out a step whose line has nothing to do with the behaviour of that step (a comment, a rename, unrelated later work), and one the person marked after the fix was already in. If it prints that it has nothing to compare, choose at most 5 such steps by the commits since then. Tell the user in one line how many steps are repeated because they were broken and how many because a fix touched them.
+
+Take the broken steps and these, and follow [New run](#new-run) from step 2, with these differences:
 
 - step 2: bring up what the source's `prepared` addresses need;
-- step 3: the run folder is `.bugless/threads/<YYYY-MM-DD-HHMM>-recheck-<slug>/` (slug: the source folder name without its date and without a leading `recheck-`). Instead of a feature description, the helper prompt gives the absolute source folder, the ids of the steps to recheck, and what was fixed for each of them since the source run (from this conversation and `git log`/`git diff` since then, with `file:line`), plus the language and what is running. It ends with "Read `${CLAUDE_SKILL_DIR}/steps-guide.md` first and follow it, including Recheck."
+- step 3: the run folder is `.bugless/threads/<YYYY-MM-DD-HHMM>-recheck-<slug>/` (slug: the source folder name without its date and without a leading `recheck-`). Instead of a feature description, the helper prompt gives the absolute source folder, the ids of the broken steps, the ids of the touched ones each with its line from `touched.js`, and what was fixed for each of them since the source run (from this conversation and `git log`/`git diff` since then, with `file:line`), plus the language and what is running. It ends with "Read `${CLAUDE_SKILL_DIR}/steps-guide.md` first and follow it, including Recheck."
 
 ## Resume
 

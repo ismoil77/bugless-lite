@@ -26,6 +26,8 @@ async function stand(t) {
       if (req.url === '/api/login') return body.includes('secret') ? answer(200, { data: { token: 'T1' } }, { 'Set-Cookie': 'sid=S1; Path=/; HttpOnly' }) : answer(401, { error: 'bad_login' });
       if (req.url === '/api/me') return req.headers.cookie === 'sid=S1' && req.headers.authorization === 'Bearer T1' ? answer(200, { email: 'a@test.local' }) : answer(401, { error: 'unauthorized' });
       if (req.url === '/api/orders' && req.method === 'POST') return answer(422, { error: 'email_required' });
+      if (req.url === '/orders/new' && req.method === 'POST') return answer(302, {}, { Location: '/login?next=/orders/new' });
+      if (req.url === '/moved' && req.method === 'POST') return answer(302, {}, { Location: '/orders/7' });
       if (req.url === '/api/open') return answer(201, { id: 7 });
       if (req.url === '/broken') return answer(500, {});
       if (req.url === '/cabinet') return req.headers.cookie === 'sid=S1' ? answer(500, {}) : answer(302, {}, { Location: '/login' });
@@ -112,6 +114,38 @@ test('nothing is sent when a check writes data or leaves the stand', async (t) =
   assert.match(invalid({ checks: [{ ...ok, id: '../x' }] }), /bad check id/);
   assert.match(invalid({ checks: [ok, ok] }), /duplicate/);
   assert.match(invalid({ checks: [{ ...ok, as: 'constructor' }] }), /no login/);
+});
+
+test('a write sent to the sign-in page is a refusal, any other redirect is not', async (t) => {
+  const { url } = await stand(t);
+  const c = (more, expect) => ({ id: 'c1', title: 'Без входа', request: { method: 'POST', url: `${url}/orders/new` }, expect: { status: 302, ...expect }, ...more });
+  const check = (one, logins) => invalid({ logins, checks: [one] });
+  assert.ok(!check(c({}, { location: '/login' })));
+  assert.match(check(c({}, {})), /changes the data/);
+  assert.match(check(c({}, { location: '/orders/7' })), /changes the data/);
+  assert.match(check(c({ as: 'buyer' }, { location: '/login' }), { buyer: { request: { method: 'POST', url: `${url}/api/login` } } }), /changes the data/);
+  assert.match(check(c({}, { location: 5 })), /expect\.location/);
+  const dir = folder(steps(), { checks: [c({}, { location: '/login' })] });
+  const ok = await run(dir);
+  assert.equal(ok.code, 0, ok.out);
+  fs.writeFileSync(path.join(dir, 'checks.json'), JSON.stringify({ checks: [c({ request: { method: 'POST', url: `${url}/moved` } }, { location: '/login' })] }));
+  const bad = await run(dir);
+  assert.equal(bad.code, 1);
+  assert.match(bad.out, /redirects to \/orders\/7 instead of \/login/);
+});
+
+test('--checks works before steps.json exists and writes nothing', async (t) => {
+  const { url } = await stand(t);
+  const dir = folder(steps(), { checks: [
+    { id: 'c1', title: 'Без входа', request: { url: `${url}/api/me` }, expect: { status: 401 } },
+    { id: 'c2', title: 'Чужой', request: { url: `${url}/api/x` }, expect: { status: 403 } },
+  ] });
+  fs.rmSync(path.join(dir, 'steps.json'));
+  const r = await run(dir, '--checks');
+  assert.equal(r.code, 1);
+  assert.match(r.out, /1 of 2 checks as expected/);
+  assert.match(r.out, /check c2 "Чужой": /);
+  assert.deepEqual(fs.readdirSync(dir), ['checks.json']);
 });
 
 test('isLocal', () => {

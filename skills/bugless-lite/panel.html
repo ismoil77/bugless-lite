@@ -514,7 +514,7 @@ function stepCard(sc, st, si, ti) {
     prev && el('div', { class: 'prev' },
       el('div', {}, el('span', { class: 'label' }, 'Было: ' + (STATUS_TEXT[prev.status] || 'не отмечен')), ...rich(prev.comment || ''),
         (prev.media || []).length ? el('div', { class: 'thumbs' }, ...prev.media.map((m) => thumb('files/' + m))) : null),
-      prev.fix && el('div', {}, el('span', { class: 'label' }, 'Что исправлено'), ...rich(prev.fix))),
+      prev.fix && el('div', {}, el('span', { class: 'label' }, prev.status === 'pass' ? 'Почему проверяем снова' : 'Что исправлено'), ...rich(prev.fix))),
     (st.images || []).length ? el('div', { class: 'extras thumbs' }, ...st.images.map((m) => thumb('files/' + m))) : null,
     reqText,
     req && el('div', { class: 'extras' }, el('button', { type: 'button', class: 'btn small', onclick: (e) => runRequest(st, answer, e.currentTarget) }, icon('play'), 'Выполнить запрос')),
