@@ -5,7 +5,7 @@ const os = require('node:os');
 const path = require('node:path');
 const http = require('node:http');
 const { spawn, spawnSync } = require('node:child_process');
-const { invalid, isLocal } = require('./preflight.js');
+const { invalid, isLocal, compare } = require('./preflight.js');
 
 const SCRIPT = path.join(__dirname, 'preflight.js');
 const run = (dir, ...args) => new Promise((done) => {
@@ -28,6 +28,7 @@ async function stand(t) {
       if (req.url === '/api/orders' && req.method === 'POST') return answer(422, { error: 'email_required' });
       if (req.url === '/api/open') return answer(201, { id: 7 });
       if (req.url === '/broken') return answer(500, {});
+      if (req.url === '/cabinet') return req.headers.cookie === 'sid=S1' ? answer(500, {}) : answer(302, {}, { Location: '/login' });
       if (req.url === '/private') return answer(302, {}, { Location: '/login' });
       if (req.url === '/') return answer(200, {});
       answer(404, { error: 'not_found' });
@@ -123,4 +124,27 @@ test('--check validates checks.json too', () => {
   const r = spawnSync(process.execPath, [path.join(__dirname, 'server.js'), dir, '--check'], { encoding: 'utf8' });
   assert.notEqual(r.status, 0);
   assert.match(r.stdout + r.stderr, /checks\.json: check c1 needs a title/);
+});
+
+test('a text matches however the server writes its JSON', () => {
+  const got = { status: 200, text: '{"error": "\\u041d\\u0435\\u0442 \\u0442\\u043e\\u0432\\u0430\\u0440\\u0430", "url": "http:\\/\\/x", "id": 7}' };
+  assert.deepEqual(compare({ status: 200, contains: ['Нет товара', 'http://x', '"id":7', '"id": 7'] }, got), []);
+  assert.equal(compare({ status: 200, absent: ['Нет товара'] }, got).length, 1);
+  assert.equal(compare({ status: 200, contains: ['Нет'] }, { status: 200, text: '<p>да</p>' }).length, 1);
+});
+
+test('a page that breaks only for the signed-in person is found', async (t) => {
+  const { url } = await stand(t);
+  const logins = { buyer: { request: { method: 'POST', url: `${url}/api/login`, body: { password: 'secret' } } } };
+  const dir = folder(steps(step('s1-1', `${url}/cabinet`), step('s1-2', `${url}/private`)), { logins, checks: [] });
+  const r = await run(dir);
+  assert.equal(r.code, 1, r.out);
+  assert.match(r.out, /\/cabinet \(step s1-1\): answers 500 when signed in as buyer/);
+  assert.match(r.out, /1 of 2 pages answer/);
+});
+
+test('--allow-host without a host is a usage error', async () => {
+  const r = await run(folder(steps(step('s1-1'))), '--allow-host');
+  assert.equal(r.code, 2);
+  assert.match(r.out, /usage/);
 });

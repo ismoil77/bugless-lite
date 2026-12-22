@@ -1,7 +1,7 @@
 {
   "name": "bugless-lite",
   "description": "Simple manual check of the feature you just built: accurate steps from templates and project context, shown as a plain checklist next to the app (a narrow window or a Chrome side panel), results back in the session.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": { "name": "Ismoil", "url": "https://github.com/ismoil77" },
   "homepage": "https://github.com/ismoil77/bugless-lite",
   "repository": "https://github.com/ismoil77/bugless-lite",

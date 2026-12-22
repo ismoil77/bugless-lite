@@ -202,3 +202,66 @@ test('extension side panel: finds the run, attaches a tab screenshot, finish ret
   assert.equal(r.steps['s1-1'].media.length, 1);
   assert.ok(fs.existsSync(path.join(dir, r.steps['s1-1'].media[0])), 'the screenshot is saved next to results.json');
 });
+
+test('the server goes away and comes back: marks are kept and sent; Cyrillic keys; one press of a held key', { skip }, async (t) => {
+  const dir = runDir();
+  let s = await start(dir);
+  const browser = await playwright.chromium.launch();
+  t.after(async () => { s.p.kill(); await browser.close(); });
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  await page.goto(s.url + 'panel');
+  await page.waitForSelector('.step');
+  const key = (init) => page.evaluate((i) => document.body.dispatchEvent(new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...i })), init);
+  await key({ key: 'о', code: 'KeyJ' }); // «j» on a Russian layout: the next step
+  assert.ok(await page.locator('#step-s1-2.active').count());
+  await key({ key: '3', code: 'Digit3' });
+  await page.evaluate(() => document.activeElement.blur());
+  await key({ key: '3', code: 'Digit3', repeat: true });
+  assert.equal(await page.getAttribute('#step-s1-2', 'data-status'), 'fail', 'a held key does not take the mark off');
+
+  const gone = exited(s.p);
+  s.p.kill();
+  await gone;
+  await page.click('#step-s1-1 [data-s=pass]');
+  await page.waitForSelector('#banner:not([hidden])');
+  await page.click('header #finish');
+  await page.click('#dlg .btn.primary');
+  await page.waitForSelector('.dlg-error:not([hidden])');
+  await page.click('#dlg .btn:not(.primary)');
+  const old = s.url;
+  s = await start(dir);
+  assert.equal(s.url, old, 'the same address');
+  await page.waitForSelector('#banner', { state: 'hidden', timeout: 10000 });
+  const read = () => JSON.parse(fs.readFileSync(path.join(dir, 'results.json'), 'utf8'));
+  assert.equal(read().steps['s1-1'].status, 'pass');
+  assert.equal(read().finished, false);
+
+  // A copy newer than the server's (closed while the server was away) wins on load.
+  await page.evaluate(() => { results.steps['s1-3'] = { status: 'skip' }; results.updatedAt = '2999-01-01T00:00:00.000Z'; keepLocal(); });
+  await page.reload();
+  await page.waitForSelector('#step-s1-3[data-status=skip]');
+  await page.waitForFunction(async () => (await (await fetch('results.json')).json()).steps['s1-3']?.status === 'skip');
+  await finish(page, s);
+  assert.equal(read().finished, true);
+});
+
+test('a request step: the text stays, the answer is under it and survives a reload', { skip }, async (t) => {
+  const seen = [];
+  const app = require('node:http').createServer((q, r) => { seen.push(q.url); setTimeout(() => r.end('{"id":7}'), 200); });
+  await new Promise((r) => app.listen(0, '127.0.0.1', r));
+  const dir = runDir({ title: 'API', scenarios: [{ id: 's1', title: 'API', steps: [{ id: 's1-1', do: 'Выполните запрос', expect: '`7`', request: { url: `http://127.0.0.1:${app.address().port}/orders/7` } }] }] });
+  const s = await start(dir);
+  const browser = await playwright.chromium.launch();
+  t.after(async () => { s.p.kill(); app.close(); app.closeAllConnections(); await browser.close(); });
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  await page.goto(s.url + 'panel');
+  const button = page.locator('button', { hasText: 'Выполнить запрос' });
+  await button.click();
+  assert.ok(await button.isDisabled());
+  await page.locator('.req', { hasText: '"id": 7' }).waitFor();
+  assert.ok(await page.locator('.req', { hasText: '/orders/7' }).isVisible());
+  assert.ok(await button.isEnabled());
+  await page.reload();
+  await page.locator('.req', { hasText: '"id": 7' }).waitFor();
+  assert.deepEqual(seen, ['/orders/7'], 'a reload does not send it again');
+});

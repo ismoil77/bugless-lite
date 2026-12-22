@@ -52,6 +52,8 @@ main { padding: 12px; display: grid; grid-template-columns: minmax(0, 1fr); gap:
 main > * { min-width: 0; }
 .banner { margin: 8px auto 0; max-width: 720px; width: calc(100% - 24px); padding: 8px 10px; border-radius: var(--r); background: var(--fail-bg); color: var(--fail); font-size: 13px; }
 .banner[hidden] { display: none; }
+.dlg-error { margin: 0; color: var(--fail); font-size: 13px; }
+.dlg-error[hidden], .req[hidden] { display: none; }
 
 details.prepared { border: 1px solid var(--border); border-radius: var(--r); background: var(--surface); }
 details.prepared summary { cursor: pointer; padding: 8px 10px; font-weight: 600; }
@@ -318,24 +320,40 @@ function openApp(url) {
 
 // --- saving
 let saveTimer = null;
+let retryTimer = null;
+let uploading = 0;
+// A copy in this browser: while the server is away the marks live here, and the newer copy wins when it is back.
+const storeKey = () => 'bugless-lite:' + run.name;
+function keepLocal() { try { localStorage.setItem(storeKey(), JSON.stringify(results)); } catch {} }
+function readLocal() { try { return JSON.parse(localStorage.getItem(storeKey()) || 'null'); } catch { return null; } }
 let saving = Promise.resolve();
 function headers() { return { 'x-bugless-run': run.name }; }
 function changed() {
   results.updatedAt = new Date().toISOString();
+  keepLocal();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(save, 300);
   paintProgress();
 }
-function save() {
+function save({ leaving = false } = {}) {
   clearTimeout(saveTimer);
+  clearTimeout(retryTimer);
+  saveTimer = null;
   const body = JSON.stringify(results);
-  saving = saving.then(() => fetch('results.json', { method: 'PUT', headers: { ...headers(), 'content-type': 'application/json' }, body }))
+  const retry = () => { if (!finished) retryTimer = setTimeout(save, 3000); };
+  const send = () => fetch('results.json', { method: 'PUT', headers: { ...headers(), 'content-type': 'application/json' }, body,
+    ...(leaving ? { keepalive: body.length < 20000 } : { signal: AbortSignal.timeout(15000) }) }); // a browser refuses more than 64 KB with keepalive
+  saving = (leaving ? send() : saving.then(send))
     .then((r) => {
+      if (!r.ok && r.status !== 409) retry();
       if (r.status === 409) banner('Эта проверка уже завершена или открыта другая. Закройте окно.');
       else if (!r.ok) banner('Не сохранилось: ' + r.status);
       else banner('');
       return r;
-    }, () => banner('Нет связи с сервером bugless-lite. Отметки сохранятся, когда он снова запустится.'));
+    }, () => {
+      retry();
+      banner('Нет связи с сервером bugless-lite. Отметки сохранятся, когда он снова запустится.');
+    });
   return saving;
 }
 
@@ -358,10 +376,13 @@ async function upload(id, file) {
   const ext = (fromName ? fromName[1] : (file.type.split('/')[1] || 'bin').replace(/^x-/, '').replace(/\W/g, '')).toLowerCase();
   const name = `${(id === GENERAL ? 'note' : id).replace(/[^\w-]/g, '_')}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
   let r;
+  uploading++;
   try {
     r = await fetch('media/' + name, { method: 'PUT', headers: headers(), body: file });
   } catch {
     return banner('Файл не загрузился: нет связи с сервером.');
+  } finally {
+    uploading--;
   }
   if (!r.ok) return toast('Файл не загрузился: ' + r.status);
   setMedia(id, [...mediaOf(id), 'media/' + name]);
@@ -452,15 +473,20 @@ function setActive(id, scroll) {
   if (scroll) els[id].card.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
 }
 
-function runRequest(st, out) {
+function showAnswer(r, out) {
+  let body = r.body ?? '';
+  try { body = JSON.stringify(JSON.parse(body), null, 2); } catch {}
+  out.hidden = false;
+  out.textContent = r.error ? 'Ошибка: ' + r.error : `${r.status} ${r.statusText || ''}\n${String(body).slice(0, 4000)}`;
+}
+function runRequest(st, out, btn) {
+  btn.disabled = true; // a second press would send the request twice
+  out.hidden = false;
   out.textContent = 'Выполняется…';
   fetch('try/' + encodeURIComponent(st.id), { method: 'PUT', headers: headers() })
     .then((r) => r.json())
-    .then((r) => {
-      let body = r.body ?? '';
-      try { body = JSON.stringify(JSON.parse(body), null, 2); } catch {}
-      out.textContent = r.error ? 'Ошибка: ' + r.error : `${r.status} ${r.statusText || ''}\n${String(body).slice(0, 4000)}`;
-    }, (e) => { out.textContent = 'Ошибка: ' + e.message; });
+    .then((r) => showAnswer(r, out), (e) => { out.textContent = 'Ошибка: ' + e.message; })
+    .finally(() => { btn.disabled = false; });
 }
 
 function stepCard(sc, st, si, ti) {
@@ -474,7 +500,10 @@ function stepCard(sc, st, si, ti) {
   const buttons = STATUSES.map(([s, label, key]) => el('button', { type: 'button', 'data-s': s, title: `${label} (клавиша ${key})`, 'aria-label': label, 'aria-pressed': 'false',
     onclick: () => { setActive(st.id); setStatus(st.id, s); } }, el('span', { class: 'dot' }), el('span', {}, label)));
   const req = st.request;
-  const reqOut = req && el('pre', { class: 'req' }, `${(req.method || 'GET').toUpperCase()} ${req.url}` + (req.body !== undefined ? '\n' + (typeof req.body === 'string' ? req.body : JSON.stringify(req.body, null, 2)) : ''));
+  const answer = req && el('pre', { class: 'req', hidden: true });
+  // The answer from before a reload: running the request again could change the data once more.
+  if (req) fetch('api/' + st.id).then((r) => (r.ok ? r.json() : null)).then((r) => r && answer.hidden && showAnswer(r, answer)).catch(() => {});
+  const reqText = req && el('pre', { class: 'req' }, `${(req.method || 'GET').toUpperCase()} ${req.url}` + (req.body !== undefined ? '\n' + (typeof req.body === 'string' ? req.body : JSON.stringify(req.body, null, 2)) : ''));
   const prev = st.previous;
   const card = el('article', { class: 'step', id: 'step-' + st.id, tabindex: '-1', onclick: () => setActive(st.id), onfocusin: () => setActive(st.id) },
     el('div', { class: 'body' },
@@ -487,8 +516,9 @@ function stepCard(sc, st, si, ti) {
         (prev.media || []).length ? el('div', { class: 'thumbs' }, ...prev.media.map((m) => thumb('files/' + m))) : null),
       prev.fix && el('div', {}, el('span', { class: 'label' }, 'Что исправлено'), ...rich(prev.fix))),
     (st.images || []).length ? el('div', { class: 'extras thumbs' }, ...st.images.map((m) => thumb('files/' + m))) : null,
-    reqOut,
-    req && el('div', { class: 'extras' }, el('button', { type: 'button', class: 'btn small', onclick: () => runRequest(st, reqOut) }, icon('play'), 'Выполнить запрос')),
+    reqText,
+    req && el('div', { class: 'extras' }, el('button', { type: 'button', class: 'btn small', onclick: (e) => runRequest(st, answer, e.currentTarget) }, icon('play'), 'Выполнить запрос')),
+    answer,
     el('div', { class: 'statuses', role: 'group', 'aria-label': 'Результат шага ' + index }, ...buttons),
     more, note);
   els[st.id] = { card, index, note, text, thumbs, buttons, more };
@@ -555,6 +585,7 @@ function openFinish() {
     el('div', { class: 'counts' }, `Работает ${c.pass}, с замечаниями ${c.issue}, не работает ${c.fail}, пропущено ${c.skip}, не проверено ${c.none}.`),
     broken.length ? el('div', {}, el('b', {}, 'Не работает:'), list(broken)) : null,
     unchecked.length ? el('div', {}, el('b', {}, 'Не проверены:'), list(unchecked)) : null,
+    el('p', { class: 'dlg-error', role: 'alert', hidden: true }),
     el('div', { class: 'actions' },
       el('button', { type: 'button', class: 'btn', onclick: () => dlg.close() }, 'Вернуться'),
       el('button', { type: 'button', class: 'btn primary', onclick: finish }, 'Завершить')),
@@ -569,11 +600,23 @@ function stepText(id) {
   return '';
 }
 async function finish() {
+  const button = $('dlg').querySelector('.btn.primary');
+  const say = (text) => { const p = $('dlg').querySelector('.dlg-error'); p.textContent = text; p.hidden = !text; }; // the banner is behind the window
+  if (button.disabled) return;
+  if (uploading) return say('Файл ещё загружается. Завершите, когда он прикрепится.'); // finishing stops the server
+  button.disabled = true;
+  say('');
   results.finished = true;
   results.updatedAt = new Date().toISOString();
   const r = await save();
-  if (!r || !r.ok) { results.finished = false; return; }
+  if (!r || !r.ok) {
+    results.finished = false;
+    button.disabled = false;
+    return say(r?.status === 409 ? 'Эта проверка уже завершена или открыта другая.' : 'Не получилось отправить итог. Отметки сохранены в этом окне, попробуйте ещё раз.');
+  }
   finished = true;
+  clearTimeout(retryTimer);
+  try { localStorage.removeItem(storeKey()); } catch {}
   $('dlg').close();
   if (HOST_EXT) parent.postMessage({ bugless: 'finished' }, '*');
   document.body.replaceChildren(el('div', { class: 'done' }, el('h1', {}, 'Готово'), el('p', {}, 'Итог ушёл в Claude Code. Окно можно закрыть.')));
@@ -597,15 +640,17 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') e.target.blur();
     return;
   }
+  // A Latin letter is taken as typed; on a Cyrillic layout the key's place on the keyboard stands in.
+  const k = /^[a-z]$/i.test(e.key) ? e.key.toLowerCase() : /^Key[A-Z]$/.test(e.code) ? e.code.slice(3).toLowerCase() : e.key.toLowerCase();
   const i = order.indexOf(active);
-  if (e.key === 'j' || e.key === 'ArrowDown' && e.shiftKey) { e.preventDefault(); setActive(order[Math.min(order.length - 1, i + 1)], true); return; }
-  if (e.key === 'k' || e.key === 'ArrowUp' && e.shiftKey) { e.preventDefault(); setActive(order[Math.max(0, i - 1)], true); return; }
-  const s = STATUSES.find((x) => x[2] === e.key.toLowerCase());
-  if (s && active) { e.preventDefault(); setStatus(active, s[0]); }
-  if (e.key === 'c' && active) { e.preventDefault(); showNote(active); els[active].text.focus(); }
+  if (k === 'j' || e.key === 'ArrowDown' && e.shiftKey) { e.preventDefault(); setActive(order[Math.min(order.length - 1, i + 1)], true); return; }
+  if (k === 'k' || e.key === 'ArrowUp' && e.shiftKey) { e.preventDefault(); setActive(order[Math.max(0, i - 1)], true); return; }
+  const s = STATUSES.find((x) => x[2] === k);
+  if (s && active) { e.preventDefault(); if (!e.repeat) setStatus(active, s[0]); }
+  if (k === 'c' && active) { e.preventDefault(); showNote(active); els[active].text.focus(); }
 });
 $('finish').addEventListener('click', openFinish);
-window.addEventListener('beforeunload', () => { if (saveTimer) save(); });
+window.addEventListener('pagehide', () => { if (saveTimer && !finished) save({ leaving: true }); });
 
 (async function start() {
   try {
@@ -616,13 +661,13 @@ window.addEventListener('beforeunload', () => { if (saveTimer) save(); });
     $('title').textContent = 'bugless-lite';
     return banner('Сервер bugless-lite не отвечает. Запустите проверку из Claude Code ещё раз.');
   }
+  const local = readLocal();
+  const newer = !!local && (!results.updatedAt || local.updatedAt > results.updatedAt);
+  if (newer) results = local;
   results.steps ||= {};
-  if (results.finished) {
-    finished = true;
-    document.body.replaceChildren(el('div', { class: 'done' }, el('h1', {}, 'Проверка уже завершена'), el('p', {}, 'Итог в Claude Code.')));
-    return;
-  }
+  results.finished = false; // a finished run opened again (resume) can be continued; only the button finishes it
   render();
+  if (newer) save(); // marks made while the server was away
 })();
 </script>
 </body>
