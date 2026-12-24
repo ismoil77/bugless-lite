@@ -140,8 +140,17 @@ dialog li button:hover { background: var(--surface); }
 dialog li .num { min-width: 28px; }
 dialog .counts { margin-bottom: 10px; color: var(--muted); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.viewer { position: fixed; inset: 0; z-index: 5; background: #000d; display: grid; place-items: center; padding: 12px; cursor: zoom-out; }
-.viewer img, .viewer video { max-width: 100%; max-height: 100%; }
+.viewer { position: fixed; inset: 0; z-index: 5; background: #000d; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); overscroll-behavior: contain; }
+.viewer-bar { grid-row: 1; display: flex; justify-content: flex-end; gap: 12px; padding: 8px; }
+.viewer-zoom { display: flex; gap: 4px; }
+.viewer-zoom[hidden] { display: none; }
+.viewer-bar button { min-width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 16px; background: #fff2; color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; }
+.viewer-bar button:hover { background: #fff4; }
+.viewer-bar button:disabled { opacity: .4; cursor: default; }
+.viewer-bar .scale { width: 56px; }
+.viewer-stage { grid-row: 2; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: 0 12px 12px; overflow: hidden; }
+.viewer-stage img, .viewer-stage video { max-width: 100%; max-height: 100%; }
+.viewer-stage img { touch-action: none; user-select: none; }
 .viewer[hidden] { display: none; }
 .toast { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 6; background: var(--text); color: var(--bg); padding: 6px 12px; border-radius: var(--r); font-size: 13px; max-width: calc(100vw - 24px); }
 .toast[hidden] { display: none; }
@@ -153,13 +162,15 @@ dialog .counts { margin-bottom: 10px; color: var(--muted); }
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <!-- Lucide icons (ISC license): check, x, external-link, camera, upload, play -->
+  <!-- Lucide icons (ISC license): check, x, external-link, camera, upload, play, minus, plus -->
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
   <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
   <symbol id="i-camera" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z"/><circle cx="12" cy="13" r="3"/></symbol>
   <symbol id="i-upload" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m17 8-5-5-5 5"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/></symbol>
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 3 20 12 6 21Z"/></symbol>
+  <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
 </svg>
 <header>
   <div class="top"><h1 id="title">Загрузка…</h1><button class="btn primary" id="finish" hidden>Завершить</button></div>
@@ -168,7 +179,10 @@ dialog .counts { margin-bottom: 10px; color: var(--muted); }
 <div class="banner" id="banner" hidden></div>
 <main id="main"></main>
 <dialog id="dlg"></dialog>
-<div class="viewer" id="viewer" hidden></div>
+<div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Просмотр файла" hidden>
+  <div class="viewer-stage" id="viewer-stage"></div>
+  <div class="viewer-bar"><div class="viewer-zoom" id="viewer-zoom"><button type="button" id="viewer-out" title="Мельче (−)" aria-label="Мельче"><svg class="i"><use href="#i-minus"/></svg></button><button type="button" id="viewer-scale" class="scale" title="Вписать целиком (0)">100%</button><button type="button" id="viewer-in" title="Крупнее (+)" aria-label="Крупнее"><svg class="i"><use href="#i-plus"/></svg></button></div><button type="button" id="viewer-close" title="Закрыть (Esc)" aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button></div>
+</div>
 <div class="toast" id="toast" hidden></div>
 <script>
 'use strict';
@@ -403,12 +417,123 @@ async function captureTab(id) {
   }
 }
 
-function viewer(src, isVideo) {
-  const v = $('viewer');
-  v.replaceChildren(isVideo ? el('video', { src, controls: true, autoplay: true }) : el('img', { src, alt: '' }));
-  v.hidden = false;
+// Zoom of the opened picture: wheel or pinch at the pointer, a click for close-up and back, drag to move, the buttons and + − 0.
+// `onChange(scale)` gets 1 when the whole picture fits, null when there is no picture (a video has its own controls).
+function pictureZoom(stage, onChange) {
+  let img = null, scale = 1, x = 0, y = 0, moved = false;
+  const fingers = new Map(); // pointerId -> { x, y }
+  const ready = () => !!img && img.offsetWidth > 0;
+  const maxScale = () => Math.max(6, (3 * img.naturalWidth) / img.offsetWidth);
+  function apply() {
+    if (!ready()) return;
+    // The picture's edge can come a little inside the frame, never leave it empty.
+    const room = (size, frame) => (size * scale > frame ? (size * scale - frame) / 2 + 24 : 0);
+    const rx = room(img.offsetWidth, stage.clientWidth), ry = room(img.offsetHeight, stage.clientHeight);
+    x = Math.max(-rx, Math.min(rx, x));
+    y = Math.max(-ry, Math.min(ry, y));
+    img.style.transform = scale === 1 ? '' : `translate(${x}px, ${y}px) scale(${scale})`;
+    img.style.cursor = scale === 1 ? 'zoom-in' : 'grab';
+    onChange(scale);
+  }
+  // The point of the picture under (px, py) stays there.
+  function zoomTo(next, px, py) {
+    if (!ready()) return;
+    const box = img.getBoundingClientRect(), frame = stage.getBoundingClientRect();
+    px ??= frame.left + frame.width / 2;
+    py ??= frame.top + frame.height / 2;
+    next = Math.max(1, Math.min(maxScale(), next));
+    if (next < 1.01) next = 1;
+    const k = next / scale;
+    x += (px - box.left - box.width / 2) * (1 - k);
+    y += (py - box.top - box.height / 2) * (1 - k);
+    scale = next;
+    if (scale === 1) x = y = 0;
+    apply();
+  }
+  const spread = () => { const [a, b] = [...fingers.values()]; return { d: Math.hypot(a.x - b.x, a.y - b.y) || 1, x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }; };
+  stage.addEventListener('wheel', (e) => {
+    if (!img) return;
+    e.preventDefault();
+    const dy = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+    zoomTo(scale * Math.exp(-Math.max(-200, Math.min(200, dy)) * (e.ctrlKey ? 0.01 : 0.002)), e.clientX, e.clientY);
+  }, { passive: false });
+  stage.addEventListener('pointerdown', (e) => {
+    if (!img || e.button || (e.target !== img && !fingers.size)) return;
+    if (!fingers.size) moved = false;
+    fingers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    img.setPointerCapture(e.pointerId);
+  });
+  stage.addEventListener('pointermove', (e) => {
+    const was = fingers.get(e.pointerId);
+    if (!was || !img) return;
+    const now = { x: e.clientX, y: e.clientY };
+    if (fingers.size === 1) {
+      if (!moved && Math.hypot(now.x - was.x, now.y - was.y) < 4) return; // a click with a shaky hand
+      moved = true;
+      fingers.set(e.pointerId, now);
+      if (scale === 1) return;
+      x += now.x - was.x;
+      y += now.y - was.y;
+      return apply();
+    }
+    moved = true;
+    const a = spread();
+    fingers.set(e.pointerId, now);
+    const b = spread();
+    x += b.x - a.x;
+    y += b.y - a.y;
+    zoomTo((scale * b.d) / a.d, b.x, b.y);
+  });
+  for (const type of ['pointerup', 'pointercancel']) stage.addEventListener(type, (e) => fingers.delete(e.pointerId));
+  stage.addEventListener('click', (e) => {
+    if (!img || e.target !== img || moved) return;
+    if (scale > 1) zoomTo(1);
+    else zoomTo(Math.max(2.5, img.naturalWidth / img.offsetWidth), e.clientX, e.clientY);
+  });
+  addEventListener('resize', apply);
+  return {
+    show(node) { // an <img> just put on the stage, or null
+      fingers.clear();
+      [img, scale, x, y, moved] = [node, 1, 0, 0, false];
+      if (img) (img.draggable = false), (img.style.cursor = 'zoom-in');
+      onChange(img ? 1 : null);
+    },
+    by: (k) => zoomTo(scale * k),
+    reset: () => zoomTo(1),
+    key(e) { // true when the key was a zoom one
+      if (!img || e.ctrlKey || e.metaKey || e.altKey) return false;
+      if (e.key === '+' || e.key === '=') zoomTo(scale * 1.5);
+      else if (e.key === '-' || e.key === '_') zoomTo(scale / 1.5);
+      else if (e.key === '0') zoomTo(1);
+      else return false;
+      e.preventDefault();
+      return true;
+    },
+  };
 }
-$('viewer').addEventListener('click', (e) => { if (e.target === e.currentTarget || e.target.tagName === 'IMG') e.currentTarget.hidden = true; });
+
+const zoom = pictureZoom($('viewer-stage'), (scale) => {
+  $('viewer-zoom').hidden = scale === null;
+  $('viewer-scale').textContent = Math.round((scale || 1) * 100) + '%';
+  $('viewer-out').disabled = scale === 1;
+});
+function viewer(src, isVideo) {
+  const shown = isVideo ? el('video', { src, controls: true, autoplay: true }) : el('img', { src, alt: '' });
+  $('viewer-stage').replaceChildren(shown);
+  $('viewer').hidden = false;
+  zoom.show(isVideo ? null : shown);
+  $('viewer-close').focus();
+}
+function closeViewer() {
+  $('viewer').hidden = true;
+  $('viewer-stage').replaceChildren(); // stops a playing video
+  zoom.show(null);
+}
+$('viewer-close').addEventListener('click', closeViewer);
+$('viewer-out').addEventListener('click', () => zoom.by(1 / 1.5));
+$('viewer-in').addEventListener('click', () => zoom.by(1.5));
+$('viewer-scale').addEventListener('click', zoom.reset);
+$('viewer').addEventListener('click', (e) => { if (e.target.matches('.viewer, .viewer-stage, .viewer-bar')) closeViewer(); });
 
 function thumb(src, { onRemove } = {}) {
   const isImg = /\.(png|jpe?g|gif|webp)$/i.test(src);
@@ -635,7 +760,7 @@ document.addEventListener('paste', (e) => {
 
 document.addEventListener('keydown', (e) => {
   if (finished || e.ctrlKey || e.metaKey || e.altKey || $('dlg').open) return;
-  if (e.key === 'Escape' && !$('viewer').hidden) return ($('viewer').hidden = true);
+  if (!$('viewer').hidden) return void (e.key === 'Escape' ? closeViewer() : zoom.key(e)); // the steps behind it take no keys
   if (e.target.matches?.('textarea, input, select')) {
     if (e.key === 'Escape') e.target.blur();
     return;
