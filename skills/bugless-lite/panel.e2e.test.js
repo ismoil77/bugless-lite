@@ -74,9 +74,10 @@ test('popup window: marks, comment, reload keeps them, finish writes results.jso
   await page.goto(s.url + 'panel');
   await page.waitForSelector('.step');
   await page.click('#step-s1-1 .do');
-  await page.keyboard.press('1');
+  await page.keyboard.press('1'); // opens step 1.2
   await page.click('#step-s1-2 [data-s=issue]');
   await page.fill('#step-s1-2 textarea', 'Поле не очищается');
+  await page.click('#step-s1-3 .row');
   await page.click('#step-s1-3 [data-s=fail]');
   await page.click('#step-s1-3 [data-s=fail]');
   assert.ok(!(await page.getAttribute('#step-s1-3', 'data-status')), 'a second press takes the mark off');
@@ -222,6 +223,7 @@ test('the server goes away and comes back: marks are kept and sent; Cyrillic key
   const gone = exited(s.p);
   s.p.kill();
   await gone;
+  await page.click('#step-s1-1 .row');
   await page.click('#step-s1-1 [data-s=pass]');
   await page.waitForSelector('#banner:not([hidden])');
   await page.click('header #finish');
@@ -325,4 +327,153 @@ test('a photo opens large in the narrow panel and zooms; keys do not mark steps 
   await page.click('#viewer-close');
   assert.ok(await page.isHidden('#viewer'));
   assert.deepEqual(errors, []);
+});
+
+test('files: dropped on a step or the notes, upload progress, paging through all of them with captions', { skip }, async (t) => {
+  const steps = structuredClone(STEPS);
+  steps.scenarios[0].steps[0].previous = { status: 'fail', comment: 'Белый экран', media: ['old.png'] };
+  const dir = runDir(steps);
+  const browser = await playwright.chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  fs.mkdirSync(path.join(dir, 'files'));
+  fs.writeFileSync(path.join(dir, 'files', 'old.png'), await page.screenshot());
+  const s = await start(dir);
+  t.after(async () => { s.p.kill(); await browser.close(); });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(s.url + 'panel');
+  await page.waitForSelector('.step');
+  // Every toast text, in order: the progress is gone before a test could look.
+  await page.evaluate(() => {
+    window.toasts = [];
+    new MutationObserver(() => window.toasts.push(document.getElementById('toast').textContent)).observe(document.getElementById('toast'), { childList: true });
+  });
+  // Fires dragover and drop like a real drag; tells whether the browser was kept from opening the file.
+  const drop = (selector, names) => page.evaluate(([sel, files]) => {
+    const node = document.querySelector(sel), dataTransfer = new DataTransfer();
+    for (const f of files) dataTransfer.items.add(new File([new Uint8Array(300000)], f, { type: 'image/png' }));
+    const fire = (type) => !node.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    const over = fire('dragover'), marked = !!node.closest('.drop');
+    return { over, marked, dropped: fire('drop'), left: !!document.querySelector('.drop') };
+  }, [selector, names]);
+
+  assert.deepEqual(await drop('#step-s1-2 .do', ['a.png', 'b.png']), { over: true, marked: true, dropped: true, left: false });
+  await page.waitForFunction(() => document.querySelectorAll('#step-s1-2.active .thumb').length === 2);
+  assert.ok(await page.locator('#step-s1-2.active').count(), 'the step it was dropped on is the current one');
+  await drop('.general h2', ['c.png']);
+  await page.waitForSelector('.general .thumb');
+  assert.deepEqual(await drop('header', ['d.png']), { over: true, marked: false, dropped: true, left: false }, 'outside a step nothing opens or attaches');
+  const toasts = await page.evaluate(() => window.toasts);
+  assert.ok(toasts.some((x) => /^Загружаю файлы \(2\): \d+%$/.test(x)), JSON.stringify(toasts));
+  assert.equal(toasts.at(-1), 'Прикреплено к общим замечаниям');
+
+  // Page order: last run's picture, the two of step 1.2, the notes' one; it wraps at both ends.
+  const caption = () => page.textContent('#viewer-caption');
+  await page.click('#step-s1-1 .row');
+  await page.click('#step-s1-1 .prev .thumb img');
+  assert.equal(await caption(), '1 из 4 · Шаг 1.1 · Было');
+  await page.click('#viewer-next');
+  assert.equal(await caption(), '2 из 4 · Шаг 1.2');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await caption(), '4 из 4 · Общие замечания');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await caption(), '1 из 4 · Шаг 1.1 · Было');
+  for (const width of [240, 360]) { // the bars fit the narrowest side panel
+    await page.setViewportSize({ width, height: 800 });
+    assert.ok(await page.$$eval('#viewer button', (all) => all.every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })), 'fits ' + width);
+  }
+  await page.keyboard.press('Escape');
+  assert.ok(await page.isHidden('#viewer'));
+  assert.deepEqual(errors, []);
+});
+
+test('keys: o opens the page, skip moves on, Ctrl+Enter goes to the next step; a scenario counts its steps', { skip }, async (t) => {
+  const steps = structuredClone(STEPS);
+  steps.scenarios[0].steps[1].url = 'http://localhost:3000/login';
+  const s = await start(runDir(steps));
+  const browser = await playwright.chromium.launch();
+  t.after(async () => { s.p.kill(); await browser.close(); });
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  await page.goto(s.url + 'panel');
+  await page.waitForSelector('.step.active');
+  const active = () => page.getAttribute('.step.active', 'id');
+  await page.evaluate(() => { window.opened = []; window.open = (u) => { window.opened.push(u); }; });
+  assert.equal(await page.textContent('.scenario-count'), '0 из 3');
+  await page.keyboard.press('o'); // no page on this step
+  await page.keyboard.press('s');
+  assert.equal(await active(), 'step-s1-2', 'a skip from the keyboard moves on');
+  assert.equal(await page.textContent('.scenario-count'), '1 из 3');
+  await page.keyboard.press('o');
+  assert.deepEqual(await page.evaluate(() => window.opened), ['http://localhost:3000/login']);
+  await page.keyboard.press('2');
+  await page.keyboard.type('os1'); // typed into the comment, not taken as keys
+  await page.keyboard.press('Control+Enter');
+  assert.equal(await active(), 'step-s1-3');
+  assert.equal(await page.inputValue('#step-s1-2 textarea'), 'os1');
+  // A click on «Пропуск» stays for the reason.
+  await page.click('#step-s1-3 .row');
+  await page.click('#step-s1-3 [data-s=skip]');
+  assert.equal(await active(), 'step-s1-3');
+  assert.ok(await page.$eval('#step-s1-3 textarea', (n) => n === document.activeElement));
+  assert.equal(await page.textContent('.scenario-count'), '3 из 3');
+});
+
+test('the list: one open step, the others one line each; nothing overflows at any width', { skip }, async (t) => {
+  const long = 'Откройте «Каталог со всеми товарами магазина и фильтрами», введите `очень-длинное-значение-без-пробелов@example.com` и нажмите «Показать»';
+  const steps = { title: 'Каталог', summary: 'Проверка фильтров', prepared: [{ label: 'Стенд', text: '`http://localhost:3000/very/long/address/of/the/stand`', url: 'http://localhost:3000/' }],
+    scenarios: [1, 2].map((n) => ({ id: 's' + n, title: 'Сценарий с названием подлиннее ' + n, steps: [1, 2, 3, 4, 5, 6].map((k) => ({ id: `s${n}-${k}`, do: long, expect: 'Список:\n- один\n- два', url: 'http://localhost:3000/',
+      ...(k === 1 ? { previous: { status: 'fail', comment: 'Пусто', fix: 'Починили запрос' } } : {}) })) })) };
+  const s = await start(runDir(steps));
+  const browser = await playwright.chromium.launch();
+  t.after(async () => { s.p.kill(); await browser.close(); });
+  const page = await browser.newPage({ viewport: { width: 360, height: 700 } });
+  await page.goto(s.url + 'panel');
+  await page.waitForSelector('.step.active');
+  await page.keyboard.press('3');
+  await page.evaluate(() => document.activeElement.blur());
+
+  for (const width of [240, 320, 360, 420, 560, 760]) {
+    await page.setViewportSize({ width, height: 700 });
+    for (const id of ['s1-1', 's1-2']) { // one with last time's result, one without
+      await page.evaluate((x) => setActive(x, true), id);
+      const bad = await page.evaluate(() => {
+        const out = [];
+        if (document.documentElement.scrollWidth > innerWidth) out.push('the page scrolls sideways');
+        for (const row of document.querySelectorAll('.step:not(.active)')) if (Math.round(row.offsetHeight) !== 44) out.push(row.id + ' is ' + row.offsetHeight + 'px high');
+        for (const n of document.querySelectorAll('.step.active .body *, .legend *, .prep-row *, h2.head *, header *')) {
+          const b = n.getBoundingClientRect(), card = (n.closest('.step, details, header, .legend') || n.parentElement).getBoundingClientRect();
+          if (b.width && !n.closest('svg, code, h1') && (b.right > card.right + 0.5 || b.left < card.left - 0.5)) out.push(n.tagName + '.' + n.className + ' sticks out');
+        }
+        for (const b of document.querySelectorAll('.step.active .statuses .label')) if (b.scrollWidth > b.clientWidth) out.push('cut: ' + b.textContent);
+        for (const n of document.querySelectorAll('.node')) { // the rail runs through the middle of the circles
+          const c = n.getBoundingClientRect(), st = n.closest('.step').getBoundingClientRect();
+          if (Math.abs(c.left + c.width / 2 - st.left - 24) > 0.5) out.push('a circle is off the rail');
+        }
+        return out;
+      });
+      assert.deepEqual(bad, [], `width ${width}, step ${id}`);
+    }
+  }
+  assert.equal(await page.locator('.step .body:visible').count(), 1, 'one step is open');
+  assert.equal(await page.textContent('#legend'), '1 не работает11 не проверено');
+  assert.equal(await page.textContent('#step-s1-1 .tag'), 'Не работает');
+
+  // Opening a step below: its line stays where it was clicked, although the open one above it folds.
+  await page.setViewportSize({ width: 360, height: 700 });
+  await page.evaluate(() => setActive('s1-4', true));
+  await page.evaluate(() => scrollBy(0, 150));
+  const top = () => page.$eval('#step-s1-6', (n) => n.getBoundingClientRect().top);
+  await page.locator('#step-s1-6').scrollIntoViewIfNeeded();
+  const before = await top();
+  await page.click('#step-s1-6 .row');
+  assert.ok((await top()) <= before + 1 && (await page.locator('#step-s1-6.active').count()));
+  const seen = await page.$eval('#step-s1-6', (n) => { const b = n.getBoundingClientRect(); return b.top >= document.querySelector('header').offsetHeight && b.bottom <= innerHeight; });
+  assert.ok(seen, 'the open step is in view whole');
+  // A folded line opens on a click anywhere, also on a value that copies in the open step; the keyboard opens it by its circle.
+  await page.click('#step-s1-5 .do');
+  assert.ok(await page.locator('#step-s1-5.active').count());
+  await page.focus('#step-s1-4 .node');
+  await page.keyboard.press('Enter');
+  assert.equal(await page.getAttribute('#step-s1-4 .node', 'aria-expanded'), 'true');
 });
