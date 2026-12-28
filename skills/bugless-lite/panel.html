@@ -65,12 +65,14 @@ details.prepared summary { cursor: pointer; padding: 8px 10px; font-weight: 600;
 .prep-row b { font-weight: 600; margin-right: 4px; }
 .summary { color: var(--muted); margin: 0; }
 
-.scenario h2 { margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: none; }
+.scenario h2 { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin: 0 0 8px; font-size: 13px; font-weight: 600; color: var(--muted); text-transform: none; }
+.scenario-count { flex: none; font-size: 12px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .steps { display: grid; gap: 8px; }
 /* A card with an even 1px border; the status is a short rounded bar inside the left edge, not a coloured frame. */
 .step { --c: transparent; position: relative; container-type: inline-size; border: 1px solid var(--border); border-radius: var(--r); padding: 10px 10px 10px 12px; display: grid; gap: 8px; background: var(--bg); box-shadow: 0 1px 2px rgb(20 26 33 / .04); scroll-margin: 110px 0 12px; }
 .step::before { content: ""; position: absolute; left: 4px; top: 12px; bottom: 12px; width: 3px; border-radius: 3px; background: var(--c); }
 .step.active { border-color: var(--focus); box-shadow: 0 0 0 1px var(--focus); }
+.step.drop, .general.drop { outline: 2px dashed var(--focus); outline-offset: 2px; }
 .step[data-status="pass"] { --c: var(--pass); }
 .step[data-status="issue"] { --c: var(--issue); }
 .step[data-status="fail"] { --c: var(--fail); }
@@ -140,13 +142,16 @@ dialog li button:hover { background: var(--surface); }
 dialog li .num { min-width: 28px; }
 dialog .counts { margin-bottom: 10px; color: var(--muted); }
 .actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
-.viewer { position: fixed; inset: 0; z-index: 5; background: #000d; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); overscroll-behavior: contain; }
+.viewer { position: fixed; inset: 0; z-index: 5; background: #000d; display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); overscroll-behavior: contain; }
 .viewer-bar { grid-row: 1; display: flex; justify-content: flex-end; gap: 12px; padding: 8px; }
 .viewer-zoom { display: flex; gap: 4px; }
 .viewer-zoom[hidden] { display: none; }
-.viewer-bar button { min-width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 16px; background: #fff2; color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; }
-.viewer-bar button:hover { background: #fff4; }
+.viewer-nav { grid-row: 3; display: flex; align-items: center; justify-content: center; gap: 12px; padding: 0 8px 8px; min-height: 40px; color: #fff; font-size: 13px; }
+#viewer-caption { min-width: 0; text-align: center; font-variant-numeric: tabular-nums; }
+:is(.viewer-bar, .viewer-nav) button { flex: none; min-width: 32px; height: 32px; padding: 0; display: grid; place-items: center; border: 0; border-radius: 16px; background: #fff2; color: #fff; font-size: 13px; font-variant-numeric: tabular-nums; }
+:is(.viewer-bar, .viewer-nav) button:hover { background: #fff4; }
 .viewer-bar button:disabled { opacity: .4; cursor: default; }
+.viewer-nav button[hidden] { display: none; }
 .viewer-bar .scale { width: 56px; }
 .viewer-stage { grid-row: 2; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: 0 12px 12px; overflow: hidden; }
 .viewer-stage img, .viewer-stage video { max-width: 100%; max-height: 100%; }
@@ -154,6 +159,8 @@ dialog .counts { margin-bottom: 10px; color: var(--muted); }
 .viewer[hidden] { display: none; }
 .toast { position: fixed; left: 50%; bottom: 12px; transform: translateX(-50%); z-index: 6; background: var(--text); color: var(--bg); padding: 6px 12px; border-radius: var(--r); font-size: 13px; max-width: calc(100vw - 24px); }
 .toast[hidden] { display: none; }
+.toast-bar { height: 3px; margin: 5px 0 2px; border-radius: 3px; overflow: hidden; background: color-mix(in srgb, currentColor 25%, transparent); }
+.toast-bar i { display: block; height: 100%; background: currentColor; }
 .done { min-height: 100vh; display: grid; place-content: center; gap: 8px; text-align: center; padding: 24px; }
 .done h1 { margin: 0; font-size: 18px; }
 .done p { margin: 0; color: var(--muted); }
@@ -162,7 +169,7 @@ dialog .counts { margin-bottom: 10px; color: var(--muted); }
 </head>
 <body>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true">
-  <!-- Lucide icons (ISC license): check, x, external-link, camera, upload, play, minus, plus -->
+  <!-- Lucide icons (ISC license): check, x, external-link, camera, upload, play, minus, plus, chevron-left, chevron-right -->
   <symbol id="i-check" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></symbol>
   <symbol id="i-x" viewBox="0 0 24 24"><path d="M18 6 6 18"/><path d="m6 6 12 12"/></symbol>
   <symbol id="i-external" viewBox="0 0 24 24"><path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></symbol>
@@ -171,6 +178,8 @@ dialog .counts { margin-bottom: 10px; color: var(--muted); }
   <symbol id="i-play" viewBox="0 0 24 24"><path d="M6 3 20 12 6 21Z"/></symbol>
   <symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
   <symbol id="i-plus" viewBox="0 0 24 24"><path d="M5 12h14"/><path d="M12 5v14"/></symbol>
+  <symbol id="i-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+  <symbol id="i-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
 </svg>
 <header>
   <div class="top"><h1 id="title">Загрузка…</h1><button class="btn primary" id="finish" hidden>Завершить</button></div>
@@ -182,6 +191,7 @@ dialog .counts { margin-bottom: 10px; color: var(--muted); }
 <div class="viewer" id="viewer" role="dialog" aria-modal="true" aria-label="Просмотр файла" hidden>
   <div class="viewer-stage" id="viewer-stage"></div>
   <div class="viewer-bar"><div class="viewer-zoom" id="viewer-zoom"><button type="button" id="viewer-out" title="Мельче (−)" aria-label="Мельче"><svg class="i"><use href="#i-minus"/></svg></button><button type="button" id="viewer-scale" class="scale" title="Вписать целиком (0)">100%</button><button type="button" id="viewer-in" title="Крупнее (+)" aria-label="Крупнее"><svg class="i"><use href="#i-plus"/></svg></button></div><button type="button" id="viewer-close" title="Закрыть (Esc)" aria-label="Закрыть"><svg class="i"><use href="#i-x"/></svg></button></div>
+  <div class="viewer-nav"><button type="button" id="viewer-prev" title="Предыдущий файл (←)" aria-label="Предыдущий файл"><svg class="i"><use href="#i-left"/></svg></button><span id="viewer-caption" aria-live="polite"></span><button type="button" id="viewer-next" title="Следующий файл (→)" aria-label="Следующий файл"><svg class="i"><use href="#i-right"/></svg></button></div>
 </div>
 <div class="toast" id="toast" hidden></div>
 <script>
@@ -224,11 +234,17 @@ function icon(name) {
   return svg;
 }
 let toastTimer;
-function toast(text) {
+// With `progress` (0..1) it carries a bar and stays until the next toast.
+function toast(text, progress) {
   const t = $('toast');
   t.textContent = text;
   t.hidden = false;
   clearTimeout(toastTimer);
+  if (progress !== undefined) {
+    const fill = el('i');
+    fill.style.width = Math.round(progress * 100) + '%';
+    return t.append(el('div', { class: 'toast-bar' }, fill));
+  }
   toastTimer = setTimeout(() => { t.hidden = true; }, 2200);
 }
 function banner(text) {
@@ -335,7 +351,7 @@ function openApp(url) {
 // --- saving
 let saveTimer = null;
 let retryTimer = null;
-let uploading = 0;
+const uploads = new Set(); // files on their way: { loaded, total }
 // A copy in this browser: while the server is away the marks live here, and the newer copy wins when it is back.
 const storeKey = () => 'bugless-lite:' + run.name;
 function keepLocal() { try { localStorage.setItem(storeKey(), JSON.stringify(results)); } catch {} }
@@ -389,21 +405,61 @@ async function upload(id, file) {
   const fromName = /\.(\w{1,8})$/.exec(file.name || '');
   const ext = (fromName ? fromName[1] : (file.type.split('/')[1] || 'bin').replace(/^x-/, '').replace(/\W/g, '')).toLowerCase();
   const name = `${(id === GENERAL ? 'note' : id).replace(/[^\w-]/g, '_')}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}.${ext}`;
+  const part = { loaded: 0, total: file.size };
   let r;
-  uploading++;
+  uploads.add(part);
+  paintUploads();
   try {
-    r = await fetch('media/' + name, { method: 'PUT', headers: headers(), body: file });
+    r = await putWithProgress('media/' + name, file, (loaded) => { part.loaded = loaded; paintUploads(); });
   } catch {
+    $('toast').hidden = true;
     return banner('Файл не загрузился: нет связи с сервером.');
   } finally {
-    uploading--;
+    uploads.delete(part);
+    paintUploads();
   }
   if (!r.ok) return toast('Файл не загрузился: ' + r.status);
   setMedia(id, [...mediaOf(id), 'media/' + name]);
   paintMedia(id);
+  if (id !== GENERAL) showNote(id); // a pasted or dropped file may land in a step whose note is still folded
   changed();
-  toast(id === GENERAL ? 'Прикреплено к общим замечаниям' : 'Прикреплено к шагу ' + els[id].index);
+  if (!uploads.size) toast(id === GENERAL ? 'Прикреплено к общим замечаниям' : 'Прикреплено к шагу ' + els[id].index);
 }
+
+function paintUploads() {
+  if (!uploads.size) return;
+  let loaded = 0, total = 0;
+  for (const u of uploads) (loaded += u.loaded), (total += u.total);
+  const share = total ? Math.min(1, loaded / total) : 0;
+  toast(`${uploads.size > 1 ? `Загружаю файлы (${uploads.size})` : 'Загружаю файл'}: ${Math.round(share * 100)}%`, share);
+}
+// fetch cannot report upload progress; XHR can.
+function putWithProgress(path, body, onProgress) {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', path);
+    for (const [k, v] of Object.entries(headers())) x.setRequestHeader(k, v);
+    x.upload.onprogress = (e) => onProgress(e.loaded);
+    x.onload = () => resolve({ status: x.status, ok: x.status >= 200 && x.status < 300 });
+    x.onerror = () => reject(new Error('network'));
+    x.send(body);
+  });
+}
+
+// Files dropped on a step or the general notes are attached there. Dragged text is left to the browser.
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+function acceptDrops(node, id) {
+  node.addEventListener('dragover', (e) => { if (hasFiles(e)) node.classList.add('drop'); });
+  node.addEventListener('dragleave', (e) => { if (!node.contains(e.relatedTarget)) node.classList.remove('drop'); });
+  node.addEventListener('drop', (e) => {
+    node.classList.remove('drop');
+    if (!hasFiles(e)) return;
+    if (id !== GENERAL) setActive(id);
+    [...e.dataTransfer.items].filter((x) => x.kind === 'file' && !x.webkitGetAsEntry?.()?.isDirectory).forEach((x) => upload(id, x.getAsFile()));
+  });
+}
+// Everywhere else a dropped file must not open instead of the checklist.
+for (const type of ['dragover', 'drop']) document.addEventListener(type, (e) => { if (hasFiles(e)) e.preventDefault(); });
 
 async function captureTab(id) {
   try {
@@ -411,7 +467,6 @@ async function captureTab(id) {
     const bytes = Uint8Array.from(atob(dataUrl.split(',')[1]), (ch) => ch.charCodeAt(0)); // the page may not fetch data: URLs
     const blob = new Blob([bytes], { type: 'image/png' });
     await upload(id, new File([blob], 'screen.png', { type: 'image/png' }));
-    if (id !== GENERAL) showNote(id); // the general notes have no hidden note box
   } catch (e) {
     toast('Скрин не снялся: ' + e.message);
   }
@@ -517,12 +572,29 @@ const zoom = pictureZoom($('viewer-stage'), (scale) => {
   $('viewer-scale').textContent = Math.round((scale || 1) * 100) + '%';
   $('viewer-out').disabled = scale === 1;
 });
-function viewer(src, isVideo) {
+// The viewer pages through every picture and video on the page in page order, last run's (recheck) included, wrapping at both ends.
+let viewing = null; // the thumbnail being shown
+const gallery = () => [...document.querySelectorAll('.thumb [data-src]')];
+function viewer(node) {
+  showMedia(node);
+  $('viewer').hidden = false;
+  $('viewer-close').focus();
+}
+function showMedia(node, by = 0) {
+  const all = gallery();
+  if (by && all.length < 2) return; // nothing to page to; would restart a playing video
+  // An upload that finishes meanwhile repaints the thumbnails: the shown one is found again by its file.
+  const now = all.includes(node) ? all.indexOf(node) : Math.max(0, all.findIndex((x) => x.dataset.src === node.dataset.src));
+  const at = (now + by + all.length) % all.length;
+  viewing = all[at];
+  const src = viewing.dataset.src, isVideo = viewing.tagName === 'VIDEO';
+  const step = els[viewing.closest('.step')?.id.slice('step-'.length)];
   const shown = isVideo ? el('video', { src, controls: true, autoplay: true }) : el('img', { src, alt: '' });
   $('viewer-stage').replaceChildren(shown);
-  $('viewer').hidden = false;
   zoom.show(isVideo ? null : shown);
-  $('viewer-close').focus();
+  $('viewer-caption').textContent = [all.length > 1 && `${at + 1} из ${all.length}`, step ? 'Шаг ' + step.index : 'Общие замечания',
+    viewing.closest('.prev') && 'Было'].filter(Boolean).join(' · ');
+  $('viewer-prev').hidden = $('viewer-next').hidden = all.length < 2;
 }
 function closeViewer() {
   $('viewer').hidden = true;
@@ -530,6 +602,8 @@ function closeViewer() {
   zoom.show(null);
 }
 $('viewer-close').addEventListener('click', closeViewer);
+$('viewer-prev').addEventListener('click', () => showMedia(viewing, -1));
+$('viewer-next').addEventListener('click', () => showMedia(viewing, 1));
 $('viewer-out').addEventListener('click', () => zoom.by(1 / 1.5));
 $('viewer-in').addEventListener('click', () => zoom.by(1.5));
 $('viewer-scale').addEventListener('click', zoom.reset);
@@ -538,8 +612,8 @@ $('viewer').addEventListener('click', (e) => { if (e.target.matches('.viewer, .v
 function thumb(src, { onRemove } = {}) {
   const isImg = /\.(png|jpe?g|gif|webp)$/i.test(src);
   const isVideo = /\.(webm|mp4|mov)$/i.test(src);
-  const inner = isImg ? el('img', { src, alt: '', loading: 'lazy', onclick: () => viewer(src) })
-    : isVideo ? el('video', { src, muted: true, onclick: () => viewer(src, true) })
+  const inner = isImg ? el('img', { src, alt: '', loading: 'lazy', 'data-src': src, onclick: (e) => viewer(e.currentTarget) })
+    : isVideo ? el('video', { src, muted: true, 'data-src': src, onclick: (e) => viewer(e.currentTarget) })
     : el('a', { class: 'file', href: src, download: '' }, src.split('/').pop());
   return el('div', { class: 'thumb' }, inner,
     onRemove && el('button', { type: 'button', title: 'Убрать', 'aria-label': 'Убрать вложение', onclick: onRemove }, icon('x')));
@@ -568,14 +642,14 @@ function showNote(id) {
   e.more.hidden = true;
 }
 
-function setStatus(id, s) {
+function setStatus(id, s, byKey) {
   if (finished) return;
   const st = stepOf(id);
   st.status = st.status === s ? undefined : s; // a second press takes the mark off
   if (!st.status) delete st.status;
   paintStep(id);
   changed();
-  if (st.status === 'pass') {
+  if (st.status === 'pass' || st.status === 'skip' && byKey) {
     const next = order.find((x, i) => i > order.indexOf(id) && !results.steps[x]?.status);
     if (next) setActive(next, true);
   } else if (st.status) {
@@ -616,7 +690,7 @@ function runRequest(st, out, btn) {
 
 function stepCard(sc, st, si, ti) {
   const index = `${si + 1}.${ti + 1}`;
-  const text = el('textarea', { placeholder: 'Что не так? Можно вставить скрин через Ctrl+V', 'aria-label': 'Комментарий к шагу ' + index,
+  const text = el('textarea', { placeholder: 'Что не так? Скрин можно вставить (Ctrl+V) или перетащить сюда', 'aria-label': 'Комментарий к шагу ' + index,
     value: results.steps[st.id]?.comment || '',
     oninput: () => { stepOf(st.id).comment = text.value; changed(); } });
   const thumbs = el('div', { class: 'thumbs' });
@@ -634,7 +708,7 @@ function stepCard(sc, st, si, ti) {
     el('div', { class: 'body' },
       el('div', { class: 'do' }, el('span', { class: 'num' }, index), el('div', { class: 'text' }, ...rich(st.do))),
       // «Открыть страницу» is an icon in the empty column under the step number.
-      st.url && el('button', { type: 'button', class: 'open-icon', title: 'Открыть страницу: ' + st.url, 'aria-label': 'Открыть страницу', onclick: () => openApp(st.url) }, icon('external')),
+      st.url && el('button', { type: 'button', class: 'open-icon', title: 'Открыть страницу (клавиша o): ' + st.url, 'aria-label': 'Открыть страницу', onclick: () => openApp(st.url) }, icon('external')),
       st.expect && el('div', { class: 'expect' }, el('span', { class: 'label' }, 'Ожидается'), ...richLines(st.expect))),
     prev && el('div', { class: 'prev' },
       el('div', {}, el('span', { class: 'label' }, 'Было: ' + (STATUS_TEXT[prev.status] || 'не отмечен')), ...rich(prev.comment || ''),
@@ -646,11 +720,13 @@ function stepCard(sc, st, si, ti) {
     answer,
     el('div', { class: 'statuses', role: 'group', 'aria-label': 'Результат шага ' + index }, ...buttons),
     more, note);
+  acceptDrops(card, st.id);
   els[st.id] = { card, index, note, text, thumbs, buttons, more };
   return card;
 }
 
 let generalText, generalThumbs;
+let scenarios = []; // { count, ids }: the «2 из 5» next to a scenario's title
 function render() {
   document.title = (data.title || 'Проверка') + ' — bugless-lite';
   $('title').textContent = data.title || 'Проверка';
@@ -668,16 +744,20 @@ function render() {
           : p.file ? el('a', { class: 'btn small', href: 'files/' + encodeURIComponent(p.file), download: p.file }, 'Скачать') : null)))));
   }
   order = [];
-  data.scenarios.forEach((sc, si) => {
+  scenarios = data.scenarios.map((sc, si) => {
+    const count = el('span', { class: 'scenario-count' });
     main.append(el('section', { class: 'scenario' },
-      el('h2', {}, `${si + 1}. ${sc.title || ''}`),
+      el('h2', {}, el('span', {}, `${si + 1}. ${sc.title || ''}`), count),
       el('div', { class: 'steps' }, ...sc.steps.map((st, ti) => { order.push(st.id); return stepCard(sc, st, si, ti); }))));
+    return { count, ids: sc.steps.map((st) => st.id) };
   });
   generalText = el('textarea', { placeholder: 'Про фичу целиком, не про один шаг', 'aria-label': 'Общие замечания', value: results.note || '',
     oninput: () => { results.note = generalText.value; stepOf(GENERAL).comment = generalText.value; changed(); } });
   generalThumbs = el('div', { class: 'thumbs' });
-  main.append(el('section', { class: 'general' }, el('h2', {}, 'Общие замечания'), el('p', {}, 'Всё, что не относится к одному шагу.'),
-    generalText, attachRow(GENERAL), generalThumbs));
+  const general = el('section', { class: 'general' }, el('h2', {}, 'Общие замечания'), el('p', {}, 'Всё, что не относится к одному шагу.'),
+    generalText, attachRow(GENERAL), generalThumbs);
+  acceptDrops(general, GENERAL);
+  main.append(general);
   main.append(el('div', { class: 'finish-row' }, el('button', { type: 'button', class: 'btn primary', onclick: openFinish }, 'Завершить проверку')));
   for (const id of order) { paintStep(id); paintMedia(id); }
   paintMedia(GENERAL);
@@ -696,6 +776,7 @@ function paintProgress() {
   const done = order.length - c.none;
   $('bar').replaceChildren(...order.map((id) => el('span', { class: 'cell ' + (results.steps[id]?.status || '') })));
   $('count').textContent = `${done} из ${order.length}`;
+  for (const sc of scenarios) sc.count.textContent = `${sc.ids.filter((id) => results.steps[id]?.status).length} из ${sc.ids.length}`;
 }
 
 function openFinish() {
@@ -717,18 +798,16 @@ function openFinish() {
   ].filter(Boolean)); // replaceChildren would print a null as text
   dlg.showModal();
 }
+const findStep = (id) => data.scenarios.flatMap((sc) => sc.steps).find((st) => st.id === id);
 function stepText(id) {
-  for (const sc of data.scenarios) for (const st of sc.steps) if (st.id === id) {
-    const t = String(st.do || '').replace(/`/g, '');
-    return t.length > 60 ? t.slice(0, 59) + '…' : t;
-  }
-  return '';
+  const t = String(findStep(id).do || '').replace(/`/g, '');
+  return t.length > 60 ? t.slice(0, 59) + '…' : t;
 }
 async function finish() {
   const button = $('dlg').querySelector('.btn.primary');
   const say = (text) => { const p = $('dlg').querySelector('.dlg-error'); p.textContent = text; p.hidden = !text; }; // the banner is behind the window
   if (button.disabled) return;
-  if (uploading) return say('Файл ещё загружается. Завершите, когда он прикрепится.'); // finishing stops the server
+  if (uploads.size) return say('Файл ещё загружается. Завершите, когда он прикрепится.'); // finishing stops the server
   button.disabled = true;
   say('');
   results.finished = true;
@@ -759,8 +838,21 @@ document.addEventListener('paste', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && (e.ctrlKey || e.metaKey) && !finished && $('viewer').hidden && !$('dlg').open && e.target.matches?.('textarea')) {
+    e.preventDefault();
+    e.target.blur();
+    if (e.target !== generalText) setActive(order[Math.min(order.length - 1, order.indexOf(active) + 1)], true);
+    return;
+  }
   if (finished || e.ctrlKey || e.metaKey || e.altKey || $('dlg').open) return;
-  if (!$('viewer').hidden) return void (e.key === 'Escape' ? closeViewer() : zoom.key(e)); // the steps behind it take no keys
+  if (!$('viewer').hidden) { // the steps behind it take no keys
+    if (e.key === 'Escape') return closeViewer();
+    if ((e.key === 'ArrowLeft' || e.key === 'ArrowRight') && e.target.tagName !== 'VIDEO') { // arrows seek a focused video
+      e.preventDefault();
+      return showMedia(viewing, e.key === 'ArrowLeft' ? -1 : 1);
+    }
+    return void zoom.key(e);
+  }
   if (e.target.matches?.('textarea, input, select')) {
     if (e.key === 'Escape') e.target.blur();
     return;
@@ -771,8 +863,9 @@ document.addEventListener('keydown', (e) => {
   if (k === 'j' || e.key === 'ArrowDown' && e.shiftKey) { e.preventDefault(); setActive(order[Math.min(order.length - 1, i + 1)], true); return; }
   if (k === 'k' || e.key === 'ArrowUp' && e.shiftKey) { e.preventDefault(); setActive(order[Math.max(0, i - 1)], true); return; }
   const s = STATUSES.find((x) => x[2] === k);
-  if (s && active) { e.preventDefault(); if (!e.repeat) setStatus(active, s[0]); }
+  if (s && active) { e.preventDefault(); if (!e.repeat) setStatus(active, s[0], true); }
   if (k === 'c' && active) { e.preventDefault(); showNote(active); els[active].text.focus(); }
+  if (k === 'o' && active && !e.repeat) { const { url } = findStep(active); if (url) { e.preventDefault(); openApp(url); } }
 });
 $('finish').addEventListener('click', openFinish);
 window.addEventListener('pagehide', () => { if (saveTimer && !finished) save({ leaving: true }); });

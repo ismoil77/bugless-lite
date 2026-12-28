@@ -326,3 +326,91 @@ test('a photo opens large in the narrow panel and zooms; keys do not mark steps 
   assert.ok(await page.isHidden('#viewer'));
   assert.deepEqual(errors, []);
 });
+
+test('files: dropped on a step or the notes, upload progress, paging through all of them with captions', { skip }, async (t) => {
+  const steps = structuredClone(STEPS);
+  steps.scenarios[0].steps[0].previous = { status: 'fail', comment: 'Белый экран', media: ['old.png'] };
+  const dir = runDir(steps);
+  const browser = await playwright.chromium.launch();
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  fs.mkdirSync(path.join(dir, 'files'));
+  fs.writeFileSync(path.join(dir, 'files', 'old.png'), await page.screenshot());
+  const s = await start(dir);
+  t.after(async () => { s.p.kill(); await browser.close(); });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await page.goto(s.url + 'panel');
+  await page.waitForSelector('.step');
+  // Every toast text, in order: the progress is gone before a test could look.
+  await page.evaluate(() => {
+    window.toasts = [];
+    new MutationObserver(() => window.toasts.push(document.getElementById('toast').textContent)).observe(document.getElementById('toast'), { childList: true });
+  });
+  // Fires dragover and drop like a real drag; tells whether the browser was kept from opening the file.
+  const drop = (selector, names) => page.evaluate(([sel, files]) => {
+    const node = document.querySelector(sel), dataTransfer = new DataTransfer();
+    for (const f of files) dataTransfer.items.add(new File([new Uint8Array(300000)], f, { type: 'image/png' }));
+    const fire = (type) => !node.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer }));
+    const over = fire('dragover'), marked = !!node.closest('.drop');
+    return { over, marked, dropped: fire('drop'), left: !!document.querySelector('.drop') };
+  }, [selector, names]);
+
+  assert.deepEqual(await drop('#step-s1-2 .do .text', ['a.png', 'b.png']), { over: true, marked: true, dropped: true, left: false });
+  await page.waitForFunction(() => document.querySelectorAll('#step-s1-2 .note:not([hidden]) .thumb').length === 2);
+  assert.ok(await page.locator('#step-s1-2.active').count(), 'the step it was dropped on is the current one');
+  await drop('.general h2', ['c.png']);
+  await page.waitForSelector('.general .thumb');
+  assert.deepEqual(await drop('header', ['d.png']), { over: true, marked: false, dropped: true, left: false }, 'outside a step nothing opens or attaches');
+  const toasts = await page.evaluate(() => window.toasts);
+  assert.ok(toasts.some((x) => /^Загружаю файлы \(2\): \d+%$/.test(x)), JSON.stringify(toasts));
+  assert.equal(toasts.at(-1), 'Прикреплено к общим замечаниям');
+
+  // Page order: last run's picture, the two of step 1.2, the notes' one; it wraps at both ends.
+  const caption = () => page.textContent('#viewer-caption');
+  await page.click('#step-s1-1 .prev .thumb img');
+  assert.equal(await caption(), '1 из 4 · Шаг 1.1 · Было');
+  await page.click('#viewer-next');
+  assert.equal(await caption(), '2 из 4 · Шаг 1.2');
+  await page.keyboard.press('ArrowLeft');
+  await page.keyboard.press('ArrowLeft');
+  assert.equal(await caption(), '4 из 4 · Общие замечания');
+  await page.keyboard.press('ArrowRight');
+  assert.equal(await caption(), '1 из 4 · Шаг 1.1 · Было');
+  for (const width of [240, 360]) { // the bars fit the narrowest side panel
+    await page.setViewportSize({ width, height: 800 });
+    assert.ok(await page.$$eval('#viewer button', (all) => all.every((b) => { const r = b.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; })), 'fits ' + width);
+  }
+  await page.keyboard.press('Escape');
+  assert.ok(await page.isHidden('#viewer'));
+  assert.deepEqual(errors, []);
+});
+
+test('keys: o opens the page, skip moves on, Ctrl+Enter goes to the next step; a scenario counts its steps', { skip }, async (t) => {
+  const steps = structuredClone(STEPS);
+  steps.scenarios[0].steps[1].url = 'http://localhost:3000/login';
+  const s = await start(runDir(steps));
+  const browser = await playwright.chromium.launch();
+  t.after(async () => { s.p.kill(); await browser.close(); });
+  const page = await browser.newPage({ viewport: { width: 360, height: 800 } });
+  await page.goto(s.url + 'panel');
+  await page.waitForSelector('.step.active');
+  const active = () => page.getAttribute('.step.active', 'id');
+  await page.evaluate(() => { window.opened = []; window.open = (u) => { window.opened.push(u); }; });
+  assert.equal(await page.textContent('.scenario-count'), '0 из 3');
+  await page.keyboard.press('o'); // no page on this step
+  await page.keyboard.press('s');
+  assert.equal(await active(), 'step-s1-2', 'a skip from the keyboard moves on');
+  assert.equal(await page.textContent('.scenario-count'), '1 из 3');
+  await page.keyboard.press('o');
+  assert.deepEqual(await page.evaluate(() => window.opened), ['http://localhost:3000/login']);
+  await page.keyboard.press('2');
+  await page.keyboard.type('os1'); // typed into the comment, not taken as keys
+  await page.keyboard.press('Control+Enter');
+  assert.equal(await active(), 'step-s1-3');
+  assert.equal(await page.inputValue('#step-s1-2 textarea'), 'os1');
+  // A click on «Пропуск» stays for the reason.
+  await page.click('#step-s1-3 [data-s=skip]');
+  assert.equal(await active(), 'step-s1-3');
+  assert.ok(await page.$eval('#step-s1-3 textarea', (n) => n === document.activeElement));
+  assert.equal(await page.textContent('.scenario-count'), '3 из 3');
+});
