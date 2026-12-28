@@ -38,6 +38,8 @@ bugless-lite показывает в боковой панели Chrome спис
 • Открывается вкладка проверки, жмёте «Открыть в боковой панели»: список встаёт справа, а вкладка становится вашим приложением.
 • Проходите шаги и отмечаете: «Работает», «Замечания», «Не работает», «Пропуск». Комментарии и файлы к шагу.
 • «Скрин вкладки» одной кнопкой прикрепляет снимок приложения к шагу.
+• Под шагом видно запросы приложения: статус, время, ошибки красным. Консоль не нужна.
+• Размер окна: телефон, планшет, компьютер или свой.
 • «Завершить» отправляет итог обратно в сессию Claude Code.
 
 Панель живёт только на вкладке проверки и не появляется на других сайтах.
@@ -56,6 +58,8 @@ bugless-lite shows, in Chrome's side panel, the manual-check steps Claude Code w
 • On the check's tab press «Открыть в боковой панели»: the list opens on the right and the tab becomes your app.
 • Mark each step: works, issues, broken, skip. Add comments and files.
 • «Скрин вкладки» attaches a screenshot of the app to a step in one click.
+• The app's requests under each step: status, time, errors in red. No console needed.
+• Window size: phone, tablet, desktop or your own.
 • «Завершить» sends the results back to the Claude Code session.
 
 The panel lives only on the check's tab. Privacy: the extension only talks to the check running on your own computer (127.0.0.1). No analytics, no ads, nothing sent to the internet. Open source (MIT).
@@ -70,7 +74,9 @@ The panel lives only on the check's tab. Privacy: the extension only talks to th
 
 - `sidePanel`: the step list is shown in the side panel of the check's tab only.
 - `tabGroups`: put the check's tab into its own «bugless» tab group so it is easy to find, and remove it from the group when the check ends.
-- Host permission `<all_urls>`: needed only by `chrome.tabs.captureVisibleTab` for the «Скрин вкладки» button. The app under test can be on any address (localhost, a staging site), so the screenshot must work on any page. The extension never reads or changes page content on other sites.
+- `webRequest`: while the panel is open, lists the requests of the check's own tab (method, address, status, time) under the current step, so the tester sees failed and slow calls without DevTools. Read only; bodies are never read.
+- `debugger`: shows the check's tab at a phone, tablet or custom size (`Emulation.setDeviceMetricsOverride`, `Emulation.setTouchEmulationEnabled`) and takes its screenshot at that size (`Page.captureScreenshot`). Attached only after the tester picks a size, detached when they reset it or close the panel. Chrome windows cannot be made as narrow as a phone, so there is no other way.
+- Host permission `<all_urls>`: needed by `chrome.tabs.captureVisibleTab` for the «Скрин вкладки» button and by `webRequest` for the request list. The app under test can be on any address (localhost, a staging site), so both must work on any page. The extension never reads or changes page content on other sites.
 - Content script on `http://localhost/*` and `http://127.0.0.1/*`: finds the «Открыть в боковой панели» button on the local check page to open the panel.
 - Remote code: **No**, all code is in the package.
 

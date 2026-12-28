@@ -477,3 +477,87 @@ test('the list: one open step, the others one line each; nothing overflows at an
   await page.keyboard.press('Enter');
   assert.equal(await page.getAttribute('#step-s1-4 .node', 'aria-expanded'), 'true');
 });
+
+test('extension: requests and load time under the step, window size, and their short text in the results', { skip }, async (t) => {
+  const app = require('node:http').createServer((q, r) => {
+    if (q.url.startsWith('/api/bad')) return r.writeHead(500).end();
+    if (q.url.startsWith('/api/slow')) return void setTimeout(() => r.end('{}'), 1100);
+    if (q.url.startsWith('/api')) return r.end('{}');
+    r.setHeader('content-type', 'text/html');
+    r.end('<!doctype html><meta name="viewport" content="width=device-width"><title>app</title>app');
+  });
+  await new Promise((r) => app.listen(0, '127.0.0.1', r));
+  const host = `127.0.0.1:${app.address().port}`;
+  const dir = runDir();
+  const s = await start(dir);
+  const ctx = await playwright.chromium.launchPersistentContext(fs.mkdtempSync(path.join(os.tmpdir(), 'bl-prof-')), {
+    channel: 'chromium', viewport: null,
+    args: [`--disable-extensions-except=${EXT}`, `--load-extension=${EXT}`],
+  });
+  t.after(async () => { s.p.kill(); app.close(); app.closeAllConnections(); await ctx.close(); });
+  let [sw] = ctx.serviceWorkers();
+  if (!sw) sw = await ctx.waitForEvent('serviceworker');
+  const page = await ctx.newPage();
+  await page.goto(`http://${host}/`);
+  const tab = await sw.evaluate(async (u) => (await chrome.tabs.query({})).find((x) => x.url === u).id, page.url());
+  const sp = await ctx.newPage();
+  const errors = [];
+  sp.on('pageerror', (e) => errors.push(e.message));
+  await sp.goto(`chrome-extension://${sw.url().split('/')[2]}/sidepanel.html?tab=${tab}&port=${new URL(s.url).port}`);
+  await sp.waitForFunction(() => document.getElementById('frame').src.includes('/panel'));
+  let frame;
+  for (let i = 0; i < 50 && !frame; i++) {
+    frame = sp.frames().find((f) => f.url().includes('/panel'));
+    if (!frame) await sp.waitForTimeout(100);
+  }
+  await frame.waitForSelector('#size:not([hidden]) input');
+  await frame.waitForFunction(() => /^[1-9]\d+ × [1-9]\d+$/.test(document.querySelector('#size input').value));
+  assert.equal(await frame.getAttribute('#size button >> nth=0', 'aria-pressed'), 'true', 'the window as it is');
+
+  // Step 1: a page load and a good request; step 2: a failed one, with a secret in its address, and a slow one.
+  await page.reload();
+  await page.evaluate(() => fetch('/api/ok'));
+  await frame.waitForFunction(() => /Запросы: 2 · загрузка/.test(document.querySelector('#step-s1-1 .net summary').textContent));
+  await frame.click('#step-s1-1 [data-s=pass]');
+  await page.evaluate(() => Promise.all([fetch('/api/bad?q=1&access_token=hunter2'), fetch('/api/slow')]));
+  await frame.waitForFunction(() => document.querySelector('#step-s1-2 .net summary').textContent === 'Запросы: 2 · с ошибкой: 1 · дольше 1 с: 1');
+  assert.ok(await frame.locator('#step-s1-2 .net .bad.url', { hasText: 'GET /api/bad?q=1&access_token=…' }).isVisible(), 'a failure opens the list');
+  assert.equal(await frame.locator('#step-s1-1 .net li').count(), 2, 'the first step keeps its own');
+
+  // Phone, then a typed size, then the window again.
+  const width = () => page.evaluate(() => innerWidth);
+  const own = await width();
+  await frame.click('#size button:has-text("Телефон")');
+  await frame.waitForSelector('#size button:has-text("Телефон")[aria-pressed=true]');
+  assert.equal(await width(), 390);
+  await frame.click('#step-s1-2 [data-s=fail]');
+  await frame.click('#step-s1-2 .attach button:has-text("Скрин")');
+  await frame.waitForFunction(() => document.querySelector('#step-s1-2 .thumb img')?.naturalWidth > 0);
+  assert.equal(await frame.$eval('#step-s1-2 .thumb img', (n) => n.naturalWidth / n.naturalHeight), 390 / 844, 'the screenshot is the phone screen only');
+  await frame.fill('#size input', '360x800');
+  await frame.press('#size input', 'Enter');
+  await frame.waitForFunction(() => document.querySelector('#size input').value === '360 × 800');
+  assert.equal(await width(), 360);
+  await frame.click('#size button:has-text("Окно")');
+  await frame.waitForSelector('#size button:has-text("Окно")[aria-pressed=true]');
+  assert.equal(await width(), own);
+  await frame.click('#size button:has-text("Телефон")');
+  await frame.waitForSelector('#size button:has-text("Телефон")[aria-pressed=true]');
+
+  // The narrow header holds the row without a sideways scroll.
+  for (const w of [260, 320, 420]) {
+    await sp.setViewportSize({ width: w, height: 700 });
+    assert.ok(await frame.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `no sideways scroll at ${w}`);
+  }
+
+  await finish(frame, s);
+  const r = JSON.parse(fs.readFileSync(path.join(dir, 'results.json'), 'utf8'));
+  assert.equal(r.steps['s1-1'].page, undefined, 'a step that works carries nothing');
+  assert.equal(r.steps['s1-2'].page.size, '390 × 844');
+  assert.match(r.steps['s1-2'].page.requests[0], /^GET \/api\/bad\?q=1&access_token=… 500 \d+ms$/);
+  assert.match(r.steps['s1-2'].page.requests[1], /^GET \/api\/slow 200 1\d{3}ms$/);
+  assert.doesNotMatch(JSON.stringify(r), /hunter2/);
+  for (let i = 0; i < 50 && (await width()) !== own; i++) await page.waitForTimeout(100);
+  assert.equal(await width(), own, 'the size is back after the run');
+  assert.deepEqual(errors, []);
+});
