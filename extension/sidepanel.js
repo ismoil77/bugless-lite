@@ -30,6 +30,7 @@ async function scan() {
 function show(run) {
   misses = 0;
   current = run;
+  watching = false; // the page asks again when it has loaded
   frame.src = `http://127.0.0.1:${run.port}/panel?host=ext`;
   frame.hidden = false;
   wait.hidden = true;
@@ -37,6 +38,7 @@ function show(run) {
 function showWait(title, text, closable) {
   document.getElementById('close').hidden = !closable;
   current = null;
+  watching = false;
   frame.hidden = true;
   frame.removeAttribute('src');
   wait.hidden = false;
@@ -84,12 +86,44 @@ async function activeTab() {
   return tab;
 }
 
+// Requests and the window size of this panel's tab, passed on to the page in the frame once it asks for them.
+let watching = false;
+let early = []; // what happened before the page asked
+let size = null; // { width, height, set } last told to the page; set = chosen by the reviewer, not the window's own
+function emit(event) {
+  if (watching && current) return frame.contentWindow.postMessage({ bugless: 'event', ...event }, `http://127.0.0.1:${current.port}`);
+  early = [...early, event].slice(-200);
+}
+let chosen = null; // { width, height, touch } while another size is shown
+let room = ''; // the tab's own size the chosen one was fitted into
+async function tellSize(again) {
+  if (!watching || !TAB) return;
+  try {
+    const real = await realSize(TAB);
+    // The window was resized, or Chrome's bar took some of its height: fit the chosen size again.
+    if (chosen && room !== JSON.stringify(real)) {
+      room = JSON.stringify(real);
+      await askSize(TAB, { type: 'set', ...chosen }, sizeReset);
+    }
+    const next = chosen ? { width: chosen.width, height: chosen.height, set: true } : { ...real, set: false };
+    if (!again && JSON.stringify(next) === JSON.stringify(size)) return;
+    size = next;
+    emit({ event: 'size', ...size });
+  } catch {} // the tab is closing
+}
+const sizeReset = () => { chosen = null; tellSize(); };
+if (TAB) {
+  watchTab(TAB, emit);
+  setInterval(() => { if (!document.hidden) tellSize(); }, 1000);
+}
+
 window.addEventListener('message', async (e) => {
   if (!current || e.source !== frame.contentWindow || e.origin !== `http://127.0.0.1:${current.port}`) return;
   const m = e.data || {};
   const reply = (extra) => frame.contentWindow.postMessage({ reply: m.id, ...extra }, e.origin);
   try {
     if (m.bugless === 'capture') {
+      if (chosen) return reply({ dataUrl: (await askSize(TAB, { type: 'shot' }, sizeReset)).dataUrl }); // the chosen size only, without the empty space around
       const tab = await activeTab();
       const dataUrl = await chrome.tabs.captureVisibleTab(tab.windowId, { format: 'png' });
       reply({ dataUrl });
@@ -98,7 +132,27 @@ window.addEventListener('message', async (e) => {
       const tab = await activeTab();
       await chrome.tabs.update(tab.id, { url: m.url });
       reply({});
+    } else if (m.bugless === 'watch') {
+      if (!TAB) throw new Error('no tab');
+      reply({});
+      watching = true;
+      early.splice(0).forEach(emit);
+      tellSize(true);
+    } else if (m.bugless === 'resize') {
+      if (!TAB) throw new Error('no tab');
+      if (m.size) {
+        const { width, height, touch } = m.size;
+        await askSize(TAB, { type: 'set', width, height, touch: !!touch }, sizeReset);
+        chosen = { width, height, touch: !!touch };
+      } else {
+        if (chosen) await askSize(TAB, { type: 'clear' }, sizeReset);
+        chosen = null;
+      }
+      reply({});
+      tellSize(true);
     } else if (m.bugless === 'finished') {
+      if (chosen) askSize(TAB, { type: 'clear' }, sizeReset).catch(() => {});
+      chosen = null;
       wantPort = null;
       setTimeout(() => showWait('Готово', 'Итог ушёл в Claude Code. Панель можно закрыть.', true), 1500);
     }

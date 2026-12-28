@@ -57,3 +57,49 @@ chrome.runtime.onMessage.addListener((msg, sender, respond) => {
     return true;
   }
 });
+
+// Another window size for the check's tab. Chrome does not make a window narrower than about 500 px (and a tiling desktop does not
+// resize it at all), so the page is shown at that size the way DevTools does it. While it is on, Chrome shows its own
+// «started debugging this browser» bar. One port per side panel: the panel is gone, the size is gone.
+const sized = new Map(); // tabId -> the panel's port
+const cdp = (tabId, method, params) => chrome.debugger.sendCommand({ tabId }, method, params);
+async function applySize(tabId, { width, height, touch }, room) {
+  // A size larger than the tab is shown smaller, whole.
+  const scale = Math.min(1, room.width / width, room.height / height);
+  await cdp(tabId, 'Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 0, mobile: touch, scale });
+  await cdp(tabId, 'Emulation.setTouchEmulationEnabled', { enabled: touch });
+}
+async function clearSize(tabId) {
+  if (!sized.delete(tabId)) return;
+  await chrome.debugger.detach({ tabId }).catch(() => {}); // takes the emulation off too
+}
+chrome.runtime.onConnect.addListener((port) => {
+  const tabId = Number(/^size:(\d+)$/.exec(port.name)?.[1]);
+  if (!tabId) return;
+  const run = async (m) => {
+    if (m.type === 'set') {
+      if (!sized.has(tabId)) {
+        await chrome.debugger.attach({ tabId }, '1.3');
+        sized.set(tabId, port);
+      }
+      const tab = await chrome.tabs.get(tabId); // its real size: the emulation does not change it
+      await applySize(tabId, m, tab);
+      return {};
+    }
+    if (m.type === 'shot') return { dataUrl: 'data:image/png;base64,' + (await cdp(tabId, 'Page.captureScreenshot', { format: 'png' })).data };
+    await clearSize(tabId);
+    return {};
+  };
+  let queue = Promise.resolve(); // quick presses are done in order
+  port.onMessage.addListener((m) => {
+    queue = queue.then(() => run(m)).then((r) => port.postMessage({ id: m.id, ...r }),
+      (e) => port.postMessage({ id: m.id, error: /already attached/i.test(e.message) ? 'закройте DevTools у вкладки' : e.message })).catch(() => {});
+  });
+  port.onDisconnect.addListener(() => { queue = queue.then(() => clearSize(tabId)); });
+});
+// «Cancel» on Chrome's bar, or the tab is closed.
+chrome.debugger.onDetach.addListener(({ tabId }) => {
+  const port = sized.get(tabId);
+  sized.delete(tabId);
+  try { port?.postMessage({ reset: true }); } catch {}
+});

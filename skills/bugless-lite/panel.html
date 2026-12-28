@@ -43,6 +43,16 @@ header { position: sticky; top: 0; z-index: 2; background: var(--bg); border-bot
 .bar .pass { background: var(--pass); } .bar .issue { background: var(--issue); } .bar .fail { background: var(--fail); } .bar .skip { background: var(--skip); }
 .progress #count { font-weight: 500; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
+/* The app's window size (extension only): the size itself can be typed over. */
+.size { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; font-size: 12px; }
+.size[hidden] { display: none; }
+.size input { width: 92px; height: 26px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--r); background: var(--bg); color: var(--heading); font-weight: 500; font-variant-numeric: tabular-nums; }
+.size .seg { flex: 1 1 210px; min-width: 0; display: flex; flex-wrap: wrap; gap: 1px; border: 1px solid var(--border); border-radius: var(--r); background: var(--border); overflow: hidden; }
+.size .seg button { flex: 1 1 auto; height: 24px; padding: 0 6px; border: 0; background: var(--bg); font-weight: 500; white-space: nowrap; }
+.size .seg button:hover { background: var(--surface); }
+.size .seg button[aria-pressed="true"] { background: var(--heading); color: var(--bg); }
+.size .hint { color: var(--muted); }
+
 .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 30px; padding: 0 12px; border-radius: 99px; border: 1px solid var(--input); background: var(--bg); font-weight: 500; white-space: nowrap; text-decoration: none; }
 .btn:hover { background: var(--surface); }
 .btn.primary { background: var(--heading); color: var(--bg); border-color: transparent; font-weight: 600; }
@@ -79,7 +89,7 @@ h2.head :is(.scenario-num, .scenario-count) { flex: none; color: var(--muted); f
 .steps { border: 1px solid var(--border); border-radius: 14px; overflow: hidden; background: var(--bg); box-shadow: 0 1px 2px rgb(20 26 33 / .04); }
 
 /* Steps on a route: a rail through numbered stops. Only the current step is open, the others are one line each. */
-.step { position: relative; container-type: inline-size; scroll-margin: 84px 0 12px; outline: none; }
+.step { position: relative; container-type: inline-size; scroll-margin: calc(var(--head, 72px) + 12px) 0 12px; outline: none; }
 .step + .step::after { content: ""; position: absolute; top: 0; left: 0; right: 0; height: 1px; background: var(--rail); }
 .step::before { content: ""; position: absolute; z-index: 1; left: 23px; top: 0; bottom: 0; width: 2px; background: var(--rail); }
 .step:first-child::before { top: 22px; }
@@ -137,6 +147,19 @@ code { font: 12px/1.4 ui-monospace, SFMono-Regular, Menlo, monospace; padding: 0
 .statuses button[aria-pressed="true"]:is([data-s="pass"], [data-s="issue"]) { color: #15191d; }
 .statuses button[aria-pressed="true"] .dot { background: currentColor; opacity: .75; }
 @container (max-width: 440px) { .statuses { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* What the tab asked the server for while this step was open. */
+.net { min-width: 0; font-size: 12px; }
+.net[hidden] { display: none; }
+.net summary { cursor: pointer; color: var(--muted); font-variant-numeric: tabular-nums; }
+.net summary .bad, .net .bad { color: var(--fail-text); }
+.net summary .slow, .net .slow { color: var(--issue-text); }
+.net ul { list-style: none; margin: 6px 0 0; padding: 0; max-height: 220px; overflow: auto; border: 1px solid var(--rail); border-radius: 6px; }
+.net li + li { border-top: 1px solid var(--rail); }
+.net li button { display: grid; grid-template-columns: 34px minmax(0, 1fr) auto; gap: 6px; width: 100%; padding: 4px 8px; border: 0; background: none; text-align: left; font-variant-numeric: tabular-nums; }
+.net li button:hover { background: var(--surface); }
+.net li .url { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.net li button[aria-expanded="true"] .url { white-space: normal; overflow-wrap: anywhere; }
 
 .note { display: grid; gap: 8px; }
 textarea { width: 100%; min-height: 64px; resize: vertical; padding: 8px 10px; border-radius: var(--r); border: 1px solid var(--border); background: var(--bg); }
@@ -209,6 +232,7 @@ dialog .counts { margin-bottom: 10px; color: var(--muted); }
 <header>
   <div class="top"><h1 id="title">Загрузка…</h1><button class="btn primary" id="finish" hidden>Завершить</button></div>
   <div class="progress"><div class="bar" id="bar"></div><span id="count"></span></div>
+  <div class="size" id="size" role="group" aria-label="Размер окна приложения" hidden></div>
 </header>
 <div class="banner" id="banner" hidden></div>
 <main id="main"></main>
@@ -372,6 +396,121 @@ function openApp(url) {
     }
   } catch {}
   window.open(url, 'bugless-app');
+}
+
+// --- the app's tab (extension only): its window size, its requests and how long they took
+const SIZES = [['Телефон', 390, 844], ['Планшет', 820, 1180], ['Компьютер', 1440, 900]];
+const SLOW = 1000; // ms; slower is marked
+const KEEP = 100; // requests kept per step
+let win = null;      // { width, height, set }
+const net = {};      // step id -> { size, load, items }, gone on reload; its short form goes to the results
+const opened = [];   // { id, at }: which step was open when; a request belongs to the step it started in
+const seconds = (ms) => (ms < 1000 ? ms + ' мс' : (ms / 1000).toFixed(1).replace('.', ',') + ' с');
+const sizeText = (s) => `${s.width} × ${s.height}`;
+const parseSize = (text) => {
+  const m = /^\s*(\d{3,4})\s*(?:[^\d\s]\s*|\s)(\d{3,4})\s*$/.exec(text) || /^\s*(\d{3,4})\s*$/.exec(text); // a width alone keeps the height
+  if (!m) return null;
+  const size = { width: Number(m[1]), height: Number(m[2] || win.height) };
+  return size.width >= 200 && size.width <= 4000 && size.height >= 200 && size.height <= 4000 ? size : null;
+};
+const netOf = (id) => (net[id] ||= { items: [] });
+
+function buildSize() {
+  const input = el('input', { type: 'text', inputMode: 'numeric', title: 'Свой размер: впишите, например, 360 × 800 и нажмите Enter', 'aria-label': 'Ширина и высота окна',
+    onfocus: () => input.select(),
+    onblur: () => { input.value = sizeText(win); },
+    onkeydown: (e) => {
+      if (e.key !== 'Enter') return;
+      e.preventDefault();
+      const size = parseSize(input.value);
+      if (!size) return toast('Размер пишется так: 360 × 800');
+      resizeTo(size);
+      input.blur();
+    } });
+  const button = (label, size, title) => el('button', { type: 'button', title, 'data-size': size ? sizeText(size) : '', onclick: () => resizeTo(size) }, label);
+  $('size').replaceChildren(input, el('div', { class: 'seg' }, button('Окно', null, 'Как есть, без изменения размера'),
+    ...SIZES.map(([label, width, height]) => button(label, { width, height }, `${width} × ${height}`))));
+}
+function resizeTo(size) {
+  if (finished) return;
+  askHost('resize', { size: size && { ...size, touch: size.width < 1000 } }).catch((e) => toast('Размер не изменился: ' + e.message));
+}
+function paintSize() {
+  const input = $('size').querySelector('input');
+  if (document.activeElement !== input) input.value = sizeText(win);
+  for (const b of $('size').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.size === (win.set ? sizeText(win) : '')));
+}
+
+function onTabEvent(e) {
+  if (finished) return;
+  if (e.event === 'size') {
+    win = { width: e.width, height: e.height, set: e.set };
+    paintSize();
+    if (active && net[active]) (net[active].size = sizeText(win)), stampPages();
+    return;
+  }
+  const id = opened.findLast((o) => o.at <= e.at)?.id || opened[0]?.id;
+  if (!id) return;
+  const n = netOf(id);
+  if (win) n.size ||= sizeText(win);
+  if (e.event === 'load') n.load = e.ms;
+  else n.items = [...n.items, e].slice(-KEEP);
+  paintNet(id, e.event === 'request' && e.failed);
+  stampPages();
+}
+const requestLine = (r) => `${r.method} ${r.url} ${r.error || r.status} ${r.ms}ms`;
+// For Claude: a broken step carries its window size, load time and the requests worth looking at as a few lines of text,
+// so it does not need the screenshot for them. Steps that work carry nothing.
+function stampPages() {
+  let differs = false;
+  for (const id of order) {
+    const st = results.steps[id], n = net[id];
+    if (!st) continue;
+    const before = JSON.stringify(st.page);
+    if (st.status !== 'issue' && st.status !== 'fail') delete st.page;
+    else if (n) {
+      const failed = n.items.filter((r) => r.failed), slow = n.items.filter((r) => !r.failed && r.ms >= SLOW);
+      const rest = n.items.filter((r) => !r.failed && !r.stopped && r.ms < SLOW);
+      const lines = [...new Set([...failed.slice(-5), ...slow.slice(-3), ...rest.slice(-3)].map(requestLine))].slice(0, 8);
+      st.page = { ...(n.size && { size: n.size }), ...(n.load && { loadMs: n.load }), ...(lines.length && { requests: lines }) };
+    }
+    differs ||= before !== JSON.stringify(st.page);
+  }
+  if (differs) changed();
+}
+function paintNet(id, showFailure) {
+  const box = els[id].net, n = net[id];
+  if (!n || (!n.items.length && !n.load)) return;
+  const failed = n.items.filter((r) => r.failed).length, slow = n.items.filter((r) => !r.failed && r.ms >= SLOW).length;
+  const parts = [`Запросы: ${n.items.length}`, failed && el('span', { class: 'bad' }, `с ошибкой: ${failed}`), slow && el('span', { class: 'slow' }, `дольше 1 с: ${slow}`),
+    n.load && el('span', { class: n.load >= 3000 ? 'slow' : null }, `загрузка ${seconds(n.load)}`)].filter(Boolean);
+  box.querySelector('summary').replaceChildren(...parts.flatMap((p, i) => (i ? [' · ', p] : [p])));
+  const list = box.querySelector('ul');
+  const row = (r) => el('li', {}, el('button', { type: 'button', 'aria-expanded': 'false', onclick: (e) => e.currentTarget.setAttribute('aria-expanded', String(e.currentTarget.getAttribute('aria-expanded') !== 'true')) },
+    el('span', { class: r.failed ? 'bad' : null }, r.failed && r.error ? 'нет' : r.stopped ? '–' : String(r.status)),
+    el('span', { class: 'url' + (r.failed ? ' bad' : '') }, `${r.method} ${r.url}` + (r.error ? ` (${r.stopped ? 'отменён' : r.error.replace(/^net::/, '')})` : '')),
+    el('span', { class: r.ms >= SLOW ? 'slow' : null }, seconds(r.ms))));
+  // Rows already there stay: an opened one would fold under the pointer.
+  for (const r of n.items) if (!r.row) list.append(r.row = row(r));
+  for (const li of [...list.children]) if (!n.items.some((r) => r.row === li)) li.remove();
+  box.hidden = false;
+  if (showFailure) box.open = true;
+}
+function startWatching() {
+  if (!HOST_EXT) return;
+  window.addEventListener('message', (e) => { if (e.source === parent && e.data?.bugless === 'event') onTabEvent(e.data); });
+  const head = document.querySelector('header');
+  const measure = () => document.documentElement.style.setProperty('--head', head.offsetHeight + 'px');
+  win = { width: 0, height: 0, set: false };
+  buildSize();
+  askHost('watch').then(() => { $('size').hidden = false; measure(); }, (e) => {
+    if (e.message !== 'no answer') return;
+    // An extension from before 0.6.0 does not know the question.
+    $('size').replaceChildren(el('span', { class: 'hint' }, 'Обновите расширение bugless-lite: покажет запросы и размер окна.'));
+    $('size').hidden = false;
+    measure();
+  });
+  new ResizeObserver(measure).observe(head);
 }
 
 // --- saving
@@ -666,6 +805,8 @@ function setStatus(id, s, byKey) {
   const st = stepOf(id);
   st.status = st.status === s ? undefined : s; // a second press takes the mark off
   if (!st.status) delete st.status;
+  if (win) netOf(id).size = sizeText(win);
+  stampPages();
   paintStep(id);
   changed();
   if (st.status === 'pass' || st.status === 'skip' && byKey) {
@@ -696,6 +837,7 @@ function setActive(id, scroll, keep) {
   }
   active = id;
   if (!id) return;
+  opened.push({ id, at: Date.now() });
   els[id].card.classList.add('active');
   els[id].node.setAttribute('aria-expanded', 'true');
   if (keep) scrollBy({ top: els[id].card.getBoundingClientRect().top - top, behavior: 'instant' });
@@ -735,6 +877,7 @@ function stepCard(sc, st, si, ti) {
   const prev = st.previous;
   const node = el('button', { type: 'button', class: 'node', title: 'Шаг ' + index, 'aria-expanded': 'false' });
   const tag = el('span', { class: 'tag' });
+  const netBox = el('details', { class: 'net', hidden: true }, el('summary'), el('ul'));
   const card = el('article', { class: 'step', id: 'step-' + st.id, tabindex: '-1' },
     el('div', { class: 'row', onclick: () => setActive(st.id, true, true) }, node, el('div', { class: 'do' }, ...rich(st.do)), tag),
     el('div', { class: 'body' },
@@ -748,10 +891,11 @@ function stepCard(sc, st, si, ti) {
     reqText,
     req && el('div', { class: 'extras' }, el('button', { type: 'button', class: 'btn small', onclick: (e) => runRequest(st, answer, e.currentTarget) }, icon('play'), 'Выполнить запрос')),
     answer,
+    netBox,
     el('div', { class: 'statuses', role: 'group', 'aria-label': 'Результат шага ' + index }, ...buttons),
     note));
   acceptDrops(card, st.id);
-  els[st.id] = { card, index, node, tag, text, thumbs, buttons };
+  els[st.id] = { card, index, node, tag, text, thumbs, buttons, net: netBox };
   return card;
 }
 
@@ -923,6 +1067,7 @@ window.addEventListener('pagehide', () => { if (saveTimer && !finished) save({ l
   results.steps ||= {};
   results.finished = false; // a finished run opened again (resume) can be continued; only the button finishes it
   render();
+  startWatching();
   if (newer) save(); // marks made while the server was away
 })();
 </script>
